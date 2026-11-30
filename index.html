@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>DomiSaaS Pro • Logística Inteligente</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    @keyframes fadeSlide { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade { animation: fadeSlide 0.25s ease-out; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans pb-24 selection:bg-emerald-200">
+
+  <div id="toast-container" class="fixed top-16 right-4 z-[60] space-y-2 max-w-xs w-full pointer-events-none"></div>
+
+  <a id="btn-soporte-wa" href="#" target="_blank"
+     class="hidden fixed bottom-4 right-4 z-50 bg-green-600 hover:bg-green-700 text-white font-bold px-4 py-3 rounded-full shadow-xl flex items-center gap-2 text-xs transition transform hover:scale-105">
+    <span>💬 Soporte WhatsApp</span>
+  </a>
+
+  <div id="badge-cloud-status" class="fixed bottom-4 left-4 z-40 px-3 py-1.5 rounded-full text-[11px] font-bold shadow-lg border flex items-center gap-1.5 bg-white/95 backdrop-blur">
+    <span id="cloud-dot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+    <span id="cloud-text">Conectando a domi-saas...</span>
+  </div>
+
+  <header id="barra-sesion" class="hidden bg-slate-900 text-white sticky top-0 z-40 shadow-md border-b border-slate-800">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex justify-between items-center">
+      <div class="flex items-center gap-2">
+        <span class="font-black text-emerald-400 text-sm tracking-tight">⚡ DomiSaaS Pro</span>
+        <span id="header-rol-badge" class="text-[10px] uppercase bg-slate-800 border border-slate-700 px-2 py-0.5 rounded-full text-slate-300 font-bold"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="toggleAudio()" id="btn-audio" class="text-xs bg-emerald-600/20 border border-emerald-500/50 text-emerald-300 px-2.5 py-1.5 rounded-lg font-semibold">🔔 ON</button>
+        <button onclick="cerrarSesion()" class="text-xs bg-red-600/90 hover:bg-red-600 px-3 py-1.5 rounded-lg font-bold transition">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PANTALLA DE ERROR SI FALTA ACTIVAR AUTH O REGLAS -->
+  <div id="pantalla-error-db" class="hidden min-h-screen flex flex-col justify-center max-w-md mx-auto p-4 animate-fade">
+    <div class="bg-white rounded-3xl shadow-xl border border-red-200 p-6 space-y-4 text-center">
+      <p class="text-3xl">🔒</p>
+      <h2 class="font-black text-lg text-slate-900">Falta activar seguridad en Firebase</h2>
+      <p id="txt-error-db" class="text-xs text-red-700 bg-red-50 p-3 rounded-xl font-mono break-words"></p>
+      <div class="text-left text-xs text-slate-600 space-y-1.5 bg-slate-50 p-3.5 rounded-2xl">
+        <p class="font-bold text-slate-800">Revisa en console.firebase.google.com:</p>
+        <p>1. <strong>Authentication → Método de acceso:</strong> Habilita <em>Correo/Contraseña</em> y <em>Anónimo</em>.</p>
+        <p>2. <strong>Firestore Database → Reglas:</strong> Pega las reglas seguras y dale a <em>Publicar</em>.</p>
+      </div>
+      <button onclick="location.reload()" class="w-full bg-slate-900 text-white font-bold py-3 rounded-xl text-xs">Reintentar</button>
+    </div>
+  </div>
+
+  <!-- INSTALACIÓN ÚNICA DEL DUEÑO -->
+  <div id="pantalla-setup-admin" class="hidden min-h-screen flex flex-col justify-center max-w-md mx-auto p-4 animate-fade">
+    <div class="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+      <div class="bg-indigo-950 text-white p-6 text-center">
+        <span class="text-[10px] uppercase bg-indigo-500/30 px-2.5 py-0.5 rounded-full font-bold text-indigo-200">Instalación Única</span>
+        <h1 class="text-xl font-black mt-2">🧠 Crear Dueño de Plataforma</h1>
+        <p class="text-xs text-indigo-200 mt-1">Base de datos protegida. Crea tu cuenta principal de Cerebro Admin.</p>
+      </div>
+      <form onsubmit="crearPrimerAdmin(event)" class="p-6 space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Tu Nombre Completo</label>
+          <input type="text" id="adm-init-nombre" required placeholder="Tu nombre" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Correo de Administrador</label>
+          <input type="email" id="adm-init-email" required placeholder="tu@correo.com" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Contraseña Segura</label>
+          <input type="password" id="adm-init-pass" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">WhatsApp de Soporte (con código país)</label>
+          <input type="text" id="adm-init-wa" required placeholder="Ej: 573001234567" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Comisión por entrega ($)</label>
+          <input type="number" id="adm-init-comision" required min="0" value="1000" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-xl shadow transition">
+          Guardar y Entrar como Admin
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ACCESO ÚNICO -->
+  <div id="pantalla-auth" class="hidden min-h-screen flex flex-col justify-center max-w-md mx-auto p-4 animate-fade">
+    <div class="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+      <div class="bg-slate-900 text-white p-6 text-center">
+        <h1 class="text-2xl font-black tracking-tight text-emerald-400">⚡ DomiSaaS Pro</h1>
+        <p class="text-xs text-slate-400 mt-1">Plataforma Multi-Empresa de Domicilios</p>
+      </div>
+
+      <div class="grid grid-cols-3 border-b text-xs font-bold bg-slate-50">
+        <button onclick="cambiarTabAuth('login')" id="tab-login" class="py-3.5 border-b-2 border-emerald-600 text-emerald-700 bg-white transition">Iniciar Sesión</button>
+        <button onclick="cambiarTabAuth('reg-gerente')" id="tab-reg-gerente" class="py-3.5 text-slate-500 hover:text-slate-700 transition">Soy Gerente</button>
+        <button onclick="cambiarTabAuth('reg-moto')" id="tab-reg-moto" class="py-3.5 text-slate-500 hover:text-slate-700 transition">Soy Repartidor</button>
+      </div>
+
+      <form id="form-login" onsubmit="iniciarSesion(event)" class="p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Correo Electrónico</label>
+          <input type="email" id="login-email" required placeholder="tu@correo.com" class="w-full border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Contraseña</label>
+          <input type="password" id="login-pass" required placeholder="••••••••" class="w-full border border-slate-300 rounded-xl p-3 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+        </div>
+        <button type="submit" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 rounded-xl shadow-md transition">
+          Entrar al Sistema
+        </button>
+
+        <div class="pt-4 border-t space-y-3">
+          <p class="text-[11px] font-bold text-slate-400 uppercase text-center">¿Eres Cliente?</p>
+          <div class="flex gap-2">
+            <input type="text" id="rastrear-codigo-input" placeholder="Código de pedido (DM-XXXX)" class="flex-1 border rounded-xl px-3 py-2 text-xs uppercase font-bold">
+            <button type="button" onclick="rastrearPorCodigo()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2 rounded-xl">Rastrear</button>
+          </div>
+          <button type="button" onclick="abrirDirectorioClientes()" class="w-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold py-2.5 rounded-xl border border-emerald-200 text-xs transition">
+            🛍️ Ver Comercios y Pedir Domicilio
+          </button>
+        </div>
+      </form>
+
+      <form id="form-reg-gerente" onsubmit="registrarGerente(event)" class="hidden p-6 space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Nombre de tu Empresa / Negocio</label>
+          <input type="text" id="reg-g-negocio" required placeholder="Ej: Restaurante El Roble" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Tu Nombre (Gerente)</label>
+          <input type="text" id="reg-g-nombre" required placeholder="Tu nombre completo" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Clave Secreta para tus Repartidores</label>
+          <input type="text" id="reg-g-clave" required placeholder="Ej: ROBLE2026" class="w-full border rounded-xl p-2.5 text-sm uppercase">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Correo de Acceso</label>
+          <input type="email" id="reg-g-email" required placeholder="gerente@tunegocio.com" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Contraseña</label>
+          <input type="password" id="reg-g-pass" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow transition">Crear Empresa y Enlace</button>
+      </form>
+
+      <form id="form-reg-moto" onsubmit="registrarRepartidor(event)" class="hidden p-6 space-y-3">
+        <div class="bg-amber-50 border border-amber-200 text-amber-800 p-3 rounded-xl text-xs">
+          🏍️ Solicita a tu Gerente la <strong>Clave de Equipo</strong> para vincularte a su flota.
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Clave de Equipo</label>
+          <input type="text" id="reg-m-clave" required placeholder="Clave asignada por tu gerente" class="w-full border rounded-xl p-2.5 text-sm uppercase">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Tu Nombre y Vehículo</label>
+          <input type="text" id="reg-m-nombre" required placeholder="Ej: Juan Pérez - Moto" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Teléfono / WhatsApp</label>
+          <input type="tel" id="reg-m-tel" required placeholder="Ej: 3001234567" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Tu Correo</label>
+          <input type="email" id="reg-m-email" required placeholder="tu@correo.com" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Contraseña</label>
+          <input type="password" id="reg-m-pass" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full border rounded-xl p-2.5 text-sm">
+        </div>
+        <button type="submit" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold py-3 rounded-xl shadow transition">Registrarme como Repartidor</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 1. PORTAL CLIENTE -->
+  <section id="panel-cliente" class="hidden max-w-lg mx-auto p-4 space-y-4 animate-fade">
+    <div id="cli-sin-tiendas" class="hidden bg-white p-8 rounded-3xl shadow-sm border text-center space-y-3">
+      <p class="text-2xl">🏪</p>
+      <h2 class="font-black text-lg">Aún no hay comercios registrados</h2>
+      <p class="text-xs text-slate-500">Cuando un gerente registre su empresa en el sistema, aparecerá aquí disponible.</p>
+      <button onclick="volverAlLogin()" class="bg-slate-900 text-white text-xs font-bold px-5 py-2.5 rounded-xl">Volver al Inicio</button>
+    </div>
+
+    <div id="cli-card-tienda" class="bg-white p-5 rounded-3xl shadow-sm border border-slate-200">
+      <div class="flex justify-between items-start border-b pb-3 mb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Tienda Verificada</span>
+            <span id="cli-estado-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full"></span>
+          </div>
+          <h2 id="cli-tienda-nombre" class="text-xl font-black text-slate-900 mt-1">Cargando...</h2>
+          <p class="text-xs text-slate-500">Pide tu domicilio directo y chatea en vivo con tu repartidor</p>
+        </div>
+        <button onclick="volverAlLogin()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-xl font-bold">← Inicio</button>
+      </div>
+
+      <div id="cli-selector-tiendas" class="mb-4 flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+
+      <div id="cli-bloqueo" class="hidden bg-red-50 border border-red-200 text-red-700 p-3.5 rounded-2xl text-xs font-bold mb-3">
+        ⛔ Este comercio no está recibiendo domicilios en este momento.
+      </div>
+
+      <form id="form-cliente-pedido" onsubmit="enviarPedidoCliente(event)" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <input type="text" id="ped-cliente" required placeholder="Tu Nombre completo" class="w-full border rounded-xl p-3 text-sm">
+          <input type="tel" id="ped-telefono" required placeholder="Tu WhatsApp" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <textarea id="ped-detalle" required rows="2" placeholder="¿Qué deseas pedir o enviar?" class="w-full border rounded-xl p-3 text-sm"></textarea>
+        <input type="text" id="ped-direccion" required placeholder="Dirección exacta, barrio y referencias" class="w-full border rounded-xl p-3 text-sm">
+        <div class="grid grid-cols-2 gap-3">
+          <select id="ped-pago" class="w-full border rounded-xl p-3 text-sm bg-white font-medium">
+            <option value="Efectivo">💵 Efectivo contraentrega</option>
+            <option value="Transferencia / Nequi">📱 Nequi / Daviplata / Transf.</option>
+            <option value="Datáfono">💳 Datáfono</option>
+            <option value="Ya Pagado">✅ Ya Pagado</option>
+          </select>
+          <input type="number" id="ped-valor" min="0" placeholder="Valor aprox ($) opcional" class="w-full border rounded-xl p-3 text-sm">
+        </div>
+        <button type="submit" id="btn-pedir-cli" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl shadow-md transition">
+          🚀 Solicitar Domicilio Ahora
+        </button>
+      </form>
+    </div>
+
+    <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-2">
+      <input type="text" id="cli-buscar-codigo" placeholder="¿Ya pediste? Busca por código (DM-XXXX)" class="flex-1 border rounded-xl px-3 py-2 text-xs uppercase font-bold">
+      <button onclick="buscarPedidoCliente()" class="bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl">Buscar</button>
+    </div>
+
+    <div id="lista-pedidos-cliente" class="space-y-3"></div>
+  </section>
+
+  <!-- 2. PANEL GERENTE -->
+  <section id="panel-gerente" class="hidden max-w-2xl mx-auto p-4 space-y-4 animate-fade">
+    <div class="bg-slate-900 text-white p-5 rounded-3xl shadow-xl space-y-4">
+      <div class="flex justify-between items-start gap-3">
+        <div>
+          <span class="text-[10px] uppercase tracking-wider text-emerald-400 font-bold">Panel Gerencial</span>
+          <h2 id="ger-nombre-empresa" class="text-xl font-black mt-0.5"></h2>
+          <div class="flex flex-wrap items-center gap-2 mt-1.5">
+            <span class="text-xs bg-slate-800 border border-slate-700 text-amber-300 px-2.5 py-1 rounded-lg">
+              Clave Equipo: <strong id="ger-clave-equipo"></strong>
+            </span>
+            <button onclick="copiarTexto(empresaActual()?.claveEquipo, 'Clave copiada')" class="text-[11px] text-slate-300 underline">Copiar</button>
+          </div>
+        </div>
+        <div class="text-right">
+          <p class="text-[11px] text-slate-400">Saldo Disponible</p>
+          <p id="ger-saldo" class="text-2xl font-black text-emerald-400">$0</p>
+          <button onclick="abrirModalRecarga()" class="mt-1 text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1 rounded-lg transition">
+            + Recargar Saldo
+          </button>
+        </div>
+      </div>
+
+      <div id="ger-alerta-saldo" class="hidden bg-red-500/20 border border-red-400 text-red-200 p-3 rounded-xl text-xs font-bold">
+        ⚠️ Tu saldo es insuficiente o tu empresa está suspendida. Solicita una recarga para recibir pedidos.
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800">
+        <button onclick="toggleTiendaAbierta()" id="btn-ger-estado-tienda" class="py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition"></button>
+        <div class="flex gap-2">
+          <button onclick="copiarEnlaceTienda()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-200 py-2.5 px-3 rounded-xl font-bold text-xs border border-slate-700">🔗 Copiar Enlace</button>
+          <button onclick="abrirModalQR()" class="bg-blue-600 hover:bg-blue-500 text-white py-2.5 px-3 rounded-xl font-bold text-xs">📱 QR</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-4 gap-2 text-center">
+      <div class="bg-white p-3 rounded-2xl border shadow-sm"><p class="text-[10px] font-bold text-slate-400 uppercase">Pendientes</p><p id="ger-kpi-pend" class="text-lg font-black text-amber-600">0</p></div>
+      <div class="bg-white p-3 rounded-2xl border shadow-sm"><p class="text-[10px] font-bold text-slate-400 uppercase">En Ruta</p><p id="ger-kpi-ruta" class="text-lg font-black text-blue-600">0</p></div>
+      <div class="bg-white p-3 rounded-2xl border shadow-sm"><p class="text-[10px] font-bold text-slate-400 uppercase">Entregados</p><p id="ger-kpi-ent" class="text-lg font-black text-emerald-600">0</p></div>
+      <div class="bg-white p-3 rounded-2xl border shadow-sm"><p class="text-[10px] font-bold text-slate-400 uppercase">Motos ON</p><p id="ger-kpi-motos" class="text-lg font-black text-slate-800">0</p></div>
+    </div>
+
+    <div class="flex bg-white p-1.5 rounded-2xl border shadow-sm text-xs font-bold">
+      <button onclick="cambiarTabGerente('pedidos')" id="gtab-pedidos" class="flex-1 py-2.5 rounded-xl bg-slate-900 text-white transition">📦 Pedidos en Vivo</button>
+      <button onclick="cambiarTabGerente('nuevo')" id="gtab-nuevo" class="flex-1 py-2.5 rounded-xl text-slate-500 transition">➕ Despacho Manual</button>
+      <button onclick="cambiarTabGerente('flota')" id="gtab-flota" class="flex-1 py-2.5 rounded-xl text-slate-500 transition">🏍️ Mi Flota</button>
+    
