@@ -1,0 +1,2552 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LOGISTICA ESEG | Gestión de Domicilios, Direcciones y Rendimientos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body {
+      background-color: #0b0f19;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card {
+      background: #131a2a;
+      border: 1px solid #1e293b;
+      border-radius: 1rem;
+    }
+    .input-dark {
+      background: #0b0f19;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      border-radius: 0.65rem;
+      padding: 0.65rem 0.85rem;
+      width: 100%;
+      outline: none;
+    }
+    .input-dark:focus {
+      border-color: #38bdf8;
+    }
+    .btn {
+      border-radius: 0.65rem;
+      padding: 0.6rem 1rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    #vvcMap {
+      height: 300px;
+      width: 100%;
+      border-radius: 0.85rem;
+      border: 1px solid #334155;
+      z-index: 10;
+    }
+    .autocomplete-box {
+      position: relative;
+    }
+    .autocomplete-list {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      margin-top: 4px;
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      border-radius: 0.7rem;
+      max-height: 220px;
+      overflow-y: auto;
+      z-index: 60;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra superior -->
+  <header class="bg-[#0f172a] border-b border-slate-800 px-4 py-3 sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center font-black text-sky-400">
+          LE
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg leading-tight text-white">LOGISTICA ESEG</h1>
+          <p id="connStatus" class="text-xs text-amber-400">Conectando a Firebase...</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnSoundArm" title="Activar/Probar sonido y vibración" class="btn bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-400/40 text-xs">
+          🔊 Alertas ON
+        </button>
+
+        <div id="headerSession" class="hidden items-center gap-3">
+          <div class="text-right hidden sm:block">
+            <p id="hdrUserName" class="text-sm font-semibold text-white"></p>
+            <p id="hdrUserRole" class="text-xs text-sky-400 uppercase"></p>
+          </div>
+          <button id="btnLogout" class="btn bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-sm">
+            Salir
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Banner de diagnóstico -->
+  <div id="diagBanner" class="hidden max-w-4xl w-full mx-auto mt-4 px-4">
+    <div class="bg-rose-950/70 border border-rose-500/40 text-rose-200 rounded-xl p-4 text-sm space-y-1">
+      <p class="font-bold text-rose-300">Aviso de conexión Firebase:</p>
+      <p id="diagMessage"></p>
+    </div>
+  </div>
+
+  <!-- Contenedor principal -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
+
+    <!-- Cargando inicial -->
+    <div id="viewLoading" class="py-20 text-center space-y-3">
+      <div class="w-10 h-10 border-4 border-sky-400 border-t-transparent rounded-full animate-spin mx-auto"></div>
+      <p class="text-slate-400 text-sm">Sincronizando con Firestore...</p>
+    </div>
+
+    <!-- Bootstrap: Crear Super Admin -->
+    <div id="viewBootstrap" class="hidden max-w-md mx-auto mt-6">
+      <div class="card p-6 space-y-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
+            Configuración Inicial
+          </span>
+          <h2 class="text-xl font-bold text-white mt-2">Crear Cuenta Super Admin</h2>
+          <p class="text-xs text-slate-400 mt-1">
+            Esta pantalla solo aparece una vez mientras la base de datos está vacía. Después quedará únicamente el login privado.
+          </p>
+        </div>
+
+        <form id="formBootstrap" class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Nombre completo</label>
+            <input id="bootName" type="text" required placeholder="Ej. Carlos Gómez" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Correo electrónico</label>
+            <input id="bootEmail" type="email" required placeholder="admin@empresa.com" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Número de celular</label>
+            <input id="bootPhone" type="tel" required placeholder="3001234567" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Clave de 4 dígitos</label>
+            <input id="bootPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="1234" class="input-dark" />
+          </div>
+          <button type="submit" class="btn w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
+            Crear Super Admin
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Login Privado -->
+    <div id="viewLogin" class="hidden max-w-md mx-auto mt-6">
+      <div class="card p-6 space-y-4">
+        <div>
+          <h2 class="text-xl font-bold text-white">Ingreso Privado</h2>
+          <p class="text-xs text-slate-400 mt-1">
+            Acceso para Administración, Gerentes, Cajeros y Domiciliarios. Los clientes entran exclusivamente por el QR de su empresa.
+          </p>
+        </div>
+
+        <form id="formLogin" class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Correo o número de celular</label>
+            <input id="loginId" type="text" required placeholder="correo@ejemplo.com o 3001234567" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Clave de 4 dígitos</label>
+            <input id="loginPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="••••" class="input-dark" />
+          </div>
+          <button type="submit" class="btn w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold">
+            Iniciar Sesión
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Portal Exclusivo del Cliente por QR de Empresa (?empresa=ID_GERENTE) -->
+    <div id="viewClientQR" class="hidden max-w-3xl mx-auto space-y-5">
+      <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="text-xs font-bold uppercase text-sky-400">Acceso por QR Empresarial • Villavicencio</span>
+          <h2 id="qrCompanyTitle" class="text-xl font-bold text-white mt-0.5">Empresa</h2>
+          <p id="qrCompanyMeta" class="text-xs text-slate-400"></p>
+        </div>
+        <button id="btnClientSwitch" class="hidden btn bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700">
+          Cambiar Cliente
+        </button>
+      </div>
+
+      <div id="clientAuthCard" class="card p-6 space-y-4">
+        <div>
+          <h3 class="text-lg font-bold text-white">Identifícate para pedir domicilio</h3>
+          <p class="text-xs text-slate-400">
+            Ingresa tus datos con tu clave de 4 dígitos. Si es tu primera vez en esta empresa, quedarás vinculado automáticamente.
+          </p>
+        </div>
+        <form id="formClientQR" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Nombre completo</label>
+            <input id="cliName" type="text" required placeholder="Tu nombre" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Número de celular</label>
+            <input id="cliPhone" type="tel" required placeholder="3000000000" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Correo electrónico</label>
+            <input id="cliEmail" type="email" required placeholder="cliente@correo.com" class="input-dark" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">Clave de 4 dígitos</label>
+            <input id="cliPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="1234" class="input-dark" />
+          </div>
+          <div class="sm:col-span-2 pt-1">
+            <button type="submit" class="btn w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
+              Entrar a Pedir Domicilio
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div id="clientOrderPanel" class="hidden space-y-5">
+        <div class="card p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-xs text-slate-400">Cliente activo</p>
+              <p id="cliActiveLabel" class="font-bold text-white"></p>
+            </div>
+            <span class="text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Vinculado
+            </span>
+          </div>
+
+          <form id="formNewOrder" class="space-y-4 border-t border-slate-800 pt-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 class="font-bold text-sm text-sky-400 uppercase tracking-wide">
+                  Buscador Inteligente y Mapa • Villavicencio
+                </h4>
+                <p class="text-[11px] text-slate-400">
+                  Escribe cualquier barrio, calle, carrera, conjunto o punto de referencia en Villavicencio o toca el mapa.
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" id="btnModePickup" class="btn bg-emerald-500 text-slate-950 font-bold text-xs">
+                  📍 Marcar Recogida (A)
+                </button>
+                <button type="button" id="btnModeDropoff" class="btn bg-slate-800 text-slate-200 border border-slate-700 text-xs">
+                  🏁 Marcar Entrega (B)
+                </button>
+                <button type="button" id="btnMyLocation" class="btn bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs">
+                  📡 Mi Ubicación
+                </button>
+              </div>
+            </div>
+
+            <div id="vvcMap"></div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-[#0b0f19] border border-slate-800 rounded-lg px-3 py-2 text-xs">
+              <span id="routeDistanceInfo" class="text-sky-300 font-semibold">
+                Escribe una dirección o toca el mapa para fijar Recogida (A) y Entrega (B).
+              </span>
+              <button type="button" id="btnClearMapPoints" class="text-rose-400 hover:underline font-semibold">
+                Limpiar puntos
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="autocomplete-box">
+                <label class="block text-xs text-slate-300 mb-1">Dirección de recogida (A)</label>
+                <input id="ordPickup" type="text" autocomplete="off" required placeholder="Ej. 7 de Agosto, Parque de los Estudiantes, Cra 33..." class="input-dark" />
+                <div id="pickupSuggestions" class="autocomplete-list hidden"></div>
+              </div>
+
+              <div class="autocomplete-box">
+                <label class="block text-xs text-slate-300 mb-1">Dirección de entrega (B)</label>
+                <input id="ordDropoff" type="text" autocomplete="off" required placeholder="Ej. Barzal, Primavera Urbana, Mall Llanocentro..." class="input-dark" />
+                <div id="dropoffSuggestions" class="autocomplete-list hidden"></div>
+              </div>
+
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Valor del domicilio / pedido (COP)</label>
+                <input id="ordAmount" type="number" min="1000" step="500" required placeholder="8000" class="input-dark" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-300 mb-1">Detalles / Observaciones</label>
+                <input id="ordNotes" type="text" placeholder="Ej. Casa azul, pago en efectivo, apto 302" class="input-dark" />
+              </div>
+            </div>
+            <button type="submit" class="btn w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold">
+              Enviar Pedido a la Cola
+            </button>
+          </form>
+        </div>
+
+        <div class="card p-5 space-y-3">
+          <h4 class="font-bold text-sm text-white">Mis Pedidos en Esta Empresa</h4>
+          <div id="clientOrdersList" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DASHBOARD INTERNO -->
+    <div id="viewDashboard" class="hidden space-y-6">
+
+      <!-- Banner Acumulado de Hoy -->
+      <div class="card p-4 bg-gradient-to-r from-emerald-950/60 via-[#131a2a] to-sky-950/50 border-emerald-500/30 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Acumulado del Día (Hoy)</span>
+          <p id="todaySummaryLine" class="text-xs text-slate-300 mt-0.5">Cargando acumulado diario...</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-5">
+          <div>
+            <span class="text-[11px] text-slate-400 block">Entregas Hoy</span>
+            <span id="todayCountVal" class="text-lg font-black text-white">0</span>
+          </div>
+          <div>
+            <span class="text-[11px] text-slate-400 block">Total Hoy</span>
+            <span id="todayTotalVal" class="text-lg font-black text-emerald-400">$0</span>
+          </div>
+          <div>
+            <span class="text-[11px] text-slate-400 block">Neto / Comisión Hoy</span>
+            <span id="todayNetVal" class="text-lg font-black text-sky-400">$0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Métricas rápidas -->
+      <div id="kpiGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+      <!-- Pestañas dinámicas según rol -->
+      <div id="tabsBar" class="flex flex-wrap gap-2 border-b border-slate-800 pb-3"></div>
+
+      <!-- Sección: Rendimientos -->
+      <section id="secPerformance" class="hidden space-y-5">
+        <div class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-bold text-lg text-white">Menú de Rendimientos</h3>
+              <p class="text-xs text-slate-400">
+                Revisa lo acumulado hoy, en la semana, quincena, mes o histórico completo.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-1.5" id="perfPeriodButtons">
+              <button data-period="day" class="btn bg-sky-500 text-slate-950 font-bold text-xs">Hoy</button>
+              <button data-period="week" class="btn bg-slate-800 text-slate-300 text-xs">Semanal (7d)</button>
+              <button data-period="fortnight" class="btn bg-slate-800 text-slate-300 text-xs">Quincenal (15d)</button>
+              <button data-period="month" class="btn bg-slate-800 text-slate-300 text-xs">Mensual (30d)</button>
+              <button data-period="all" class="btn bg-slate-800 text-slate-300 text-xs">Todo</button>
+            </div>
+          </div>
+
+          <div id="perfCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+        </div>
+
+        <div class="card p-5 space-y-3">
+          <h4 id="perfDetailTitle" class="font-bold text-sm text-sky-400 uppercase tracking-wide">
+            Detalle del Período Seleccionado
+          </h4>
+          <div id="perfBreakdownList" class="space-y-2.5"></div>
+        </div>
+      </section>
+
+      <!-- Sección: Gerentes y Administración (Super Admin) -->
+      <section id="secAdminManagers" class="hidden space-y-5">
+        <div class="card p-5 space-y-4">
+          <h3 class="font-bold text-base text-white">Registrar Nuevo Gerente / Empresa</h3>
+          <form id="formCreateManager" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <input id="mgrName" type="text" required placeholder="Nombre del gerente" class="input-dark" />
+            <input id="mgrCompany" type="text" required placeholder="Nombre de la empresa" class="input-dark" />
+            <input id="mgrEmail" type="email" required placeholder="Correo gerente" class="input-dark" />
+            <input id="mgrPhone" type="tel" required placeholder="Celular gerente" class="input-dark" />
+            <div class="flex gap-2">
+              <input id="mgrPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="PIN 4" class="input-dark" />
+              <button type="submit" class="btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold whitespace-nowrap">
+                Crear
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card p-5 space-y-3">
+          <h3 class="font-bold text-base text-white">Gerentes Registrados (Saldo, Comisión, Estado y QR)</h3>
+          <div id="managersList" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- Sección: Cajeros y Antifraude / Corte Nocturno -->
+      <section id="secCashiers" class="hidden space-y-5">
+        <div id="createCashierCard" class="card p-5 space-y-4">
+          <h3 class="font-bold text-base text-white">Registrar Cajero</h3>
+          <form id="formCreateCashier" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <input id="cshName" type="text" required placeholder="Nombre cajero" class="input-dark" />
+            <input id="cshEmail" type="email" required placeholder="Correo cajero" class="input-dark" />
+            <input id="cshPhone" type="tel" required placeholder="Celular cajero" class="input-dark" />
+            <input id="cshPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="PIN 4 dígitos" class="input-dark" />
+            <button type="submit" class="btn bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold">
+              Registrar Cajero
+            </button>
+          </form>
+        </div>
+
+        <div id="cashierRechargeCard" class="card p-5 space-y-4">
+          <h3 class="font-bold text-base text-emerald-400">Recargar Saldo a Gerente o Domiciliario</h3>
+          <form id="formRecharge" class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <select id="rechTargetId" required class="input-dark"></select>
+            <input id="rechAmount" type="number" min="1000" step="500" required placeholder="Monto COP" class="input-dark" />
+            <input id="rechRef" type="text" required placeholder="Referencia / Nequi / Efectivo" class="input-dark" />
+            <button type="submit" class="btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
+              Aplicar Recarga
+            </button>
+                    </form>
+        </div>
+
+        <div class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-bold text-base text-white">Movimientos del Turno y Corte Nocturno</h3>
+              <p class="text-xs text-slate-400">Registro antifraude por cajero con total acumulado pendiente de cierre.</p>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="text-right">
+                <span class="text-xs text-slate-400 block">Total Turno Abierto</span>
+                <span id="openShiftTotal" class="font-bold text-emerald-400 text-base">$0</span>
+              </div>
+              <button id="btnNightCut" class="btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">
+                Hacer Corte Nocturno
+              </button>
+            </div>
+          </div>
+          <div id="cashierMovementsList" class="space-y-2"></div>
+        </div>
+
+        <div class="card p-5 space-y-3">
+          <h3 class="font-bold text-base text-white">Historial de Cortes Nocturnos</h3>
+          <div id="nightCutsList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- Sección: Domiciliarios del Gerente y Porcentaje de Comisión -->
+      <section id="secDrivers" class="hidden space-y-5">
+        <div id="managerCommissionCard" class="card p-5 space-y-4">
+          <h3 class="font-bold text-base text-white">Configuración de Empresa, Comisión y QR de Clientes</h3>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="space-y-3">
+              <label class="block text-xs text-slate-300">Porcentaje de comisión del gerente sobre domiciliarios (%)</label>
+              <div class="flex gap-2">
+                <input id="mgrCommissionInput" type="number" min="0" max="100" step="0.5" class="input-dark" />
+                <button id="btnSaveCommission" class="btn bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold whitespace-nowrap">
+                  Guardar %
+                </button>
+              </div>
+              <p class="text-xs text-slate-400">
+                Cada vez que un domiciliario marca un pedido como <b>ENTREGADO</b>, se calcula su comisión y el saldo del domiciliario se actualiza en tiempo real.
+              </p>
+
+              <div class="pt-3 border-t border-slate-800 space-y-2">
+                <p class="text-xs font-semibold text-sky-400">QR Exclusivo de Clientes de Tu Empresa</p>
+                <div class="flex flex-wrap gap-2">
+                  <button id="btnCopyQrLink" class="btn bg-slate-800 hover:bg-slate-700 text-xs text-white border border-slate-700">
+                    Copiar Enlace QR
+                  </button>
+                  <button id="btnDownloadQr" class="btn bg-emerald-500/20 hover:bg-emerald-500/30 text-xs text-emerald-300 border border-emerald-500/30">
+                    Descargar QR PNG
+                  </button>
+                </div>
+                <p id="qrLinkPreview" class="text-[11px] text-slate-400 break-all"></p>
+              </div>
+            </div>
+
+            <div class="flex flex-col items-center justify-center bg-[#0b0f19] rounded-xl p-4 border border-slate-800">
+              <div id="managerQrBox" class="bg-white p-3 rounded-lg"></div>
+              <p class="text-xs text-slate-400 mt-2">Escanea para entrar directo a pedir</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="createDriverCard" class="card p-5 space-y-4">
+          <h3 class="font-bold text-base text-white">Registrar Domiciliario</h3>
+          <form id="formCreateDriver" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <input id="drvName" type="text" required placeholder="Nombre domiciliario" class="input-dark" />
+            <input id="drvEmail" type="email" required placeholder="Correo domiciliario" class="input-dark" />
+            <input id="drvPhone" type="tel" required placeholder="Celular domiciliario" class="input-dark" />
+            <input id="drvPin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" required placeholder="PIN 4 dígitos" class="input-dark" />
+            <button type="submit" class="btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">
+              Registrar Domiciliario
+            </button>
+          </form>
+        </div>
+
+        <div class="card p-5 space-y-3">
+          <h3 class="font-bold text-base text-white">Domiciliarios y Saldos</h3>
+          <div id="driversList" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- Sección: Cola de Pedidos en Orden (FIFO) y Flujo Sin PIN -->
+      <section id="secOrders" class="hidden space-y-5">
+        <div class="card p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-base text-white">Asignación de Pedidos en Orden (FIFO)</h3>
+              <p class="text-xs text-slate-400">
+                Sin PIN de entrega: el domiciliario presiona <b>MARCAR RECOGIDO</b> y luego <b>MARCAR ENTREGADO</b>.
+              </p>
+            </div>
+          </div>
+          <div id="ordersList" class="space-y-3"></div>
+        </div>
+      </section>
+
+      <!-- Sección: Hojas de Cálculo por Turno -->
+      <section id="secSheets" class="hidden space-y-5">
+        <div class="card p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="font-bold text-base text-white">Hoja de Cálculo del Turno</h3>
+              <p class="text-xs text-slate-400">Detalle de pedidos entregados, valor del domicilio, comisión y neto.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="sheetFilterUser" class="input-dark !w-auto text-sm"></select>
+              <button id="btnExportCsv" class="btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm">
+                Exportar Excel / CSV
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase">
+                  <th class="py-2.5 px-3">Fecha / Hora</th>
+                  <th class="py-2.5 px-3">Empresa</th>
+                  <th class="py-2.5 px-3">Domiciliario</th>
+                  <th class="py-2.5 px-3">Ruta</th>
+                  <th class="py-2.5 px-3 text-right">Valor</th>
+                  <th class="py-2.5 px-3 text-right">Comisión</th>
+                  <th class="py-2.5 px-3 text-right">Neto Dom.</th>
+                  <th class="py-2.5 px-3">Estado</th>
+                </tr>
+              </thead>
+              <tbody id="sheetTableBody" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Modal QR de Empresa para Super Admin -->
+  <div id="qrModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+    <div class="card max-w-sm w-full p-6 space-y-4 text-center">
+      <h3 id="modalQrTitle" class="font-bold text-lg text-white">QR Empresa</h3>
+      <div id="modalQrBox" class="bg-white p-3 rounded-xl inline-block mx-auto"></div>
+      <p id="modalQrUrl" class="text-xs text-slate-400 break-all"></p>
+      <div class="flex gap-2 justify-center">
+        <button id="btnModalCopyQr" class="btn bg-sky-500 text-slate-950 font-bold text-xs">Copiar Link</button>
+        <button id="btnCloseQrModal" class="btn bg-slate-800 text-white text-xs">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de notificaciones -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 border border-sky-400/50 text-white px-4 py-3 rounded-xl shadow-xl text-sm font-medium"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      addDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      query,
+      orderBy,
+      serverTimestamp,
+      runTransaction
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCYoxqNn6lVxJNtKmT9-8p74y5Q9XQTpZo",
+      authDomain: "domi-saas.firebaseapp.com",
+      projectId: "domi-saas",
+      storageBucket: "domi-saas.firebasestorage.app",
+      messagingSenderId: "608109786098",
+      appId: "1:608109786098:web:3d9ee392295a401c45f16b",
+      measurementId: "G-JYBSWJX0LR"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const state = {
+      users: [],
+      orders: [],
+      movements: [],
+      nightCuts: [],
+      currentUser: null,
+      activeTab: null,
+      perfPeriod: "day",
+      qrCompanyId: new URLSearchParams(window.location.search).get("empresa") || null,
+      clientSession: null,
+      usersLoaded: false,
+      ordersInitialized: false,
+      knownOrderSnapshots: new Map()
+    };
+
+    const VVC_LANDMARKS = [
+      { label: "7 de Agosto, Villavicencio", lat: 4.1386, lng: -73.6352 },
+      { label: "Parque de los Estudiantes, 7 de Agosto", lat: 4.1394, lng: -73.6341 },
+      { label: "Barzal Alto, Villavicencio", lat: 4.1476, lng: -73.6338 },
+      { label: "Barzal Bajo, Villavicencio", lat: 4.1442, lng: -73.6321 },
+      { label: "Centro / Parque Santander, Villavicencio", lat: 4.1514, lng: -73.6377 },
+      { label: "La Grama, Villavicencio", lat: 4.1558, lng: -73.6435 },
+      { label: "Maizaro, Villavicencio", lat: 4.1539, lng: -73.6346 },
+      { label: "Buque, Villavicencio", lat: 4.1582, lng: -73.6295 },
+      { label: "Kirpas, Villavicencio", lat: 4.1489, lng: -73.6224 },
+      { label: "Caudal, Villavicencio", lat: 4.1541, lng: -73.6192 },
+      { label: "El Triunfo, Villavicencio", lat: 4.1365, lng: -73.6285 },
+      { label: "Popular, Villavicencio", lat: 4.1338, lng: -73.6318 },
+      { label: "Estero, Villavicencio", lat: 4.1312, lng: -73.6364 },
+      { label: "Porfía, Villavicencio", lat: 4.1045, lng: -73.6478 },
+      { label: "Remansos, Villavicencio", lat: 4.1092, lng: -73.6431 },
+      { label: "La Rosita, Villavicencio", lat: 4.1156, lng: -73.6382 },
+      { label: "Covisan, Villavicencio", lat: 4.1228, lng: -73.6345 },
+      { label: "Esperanza, Villavicencio", lat: 4.1462, lng: -73.6145 },
+      { label: "Siete de Agosto / Avenida 40, Villavicencio", lat: 4.1378, lng: -73.6312 },
+      { label: "Unicentro Villavicencio", lat: 4.1296, lng: -73.6398 },
+      { label: "Centro Comercial Primavera Urbana", lat: 4.1319, lng: -73.6368 },
+      { label: "Mall Llanocentro, Villavicencio", lat: 4.1354, lng: -73.6261 },
+      { label: "Terminal de Transportes de Villavicencio", lat: 4.1244, lng: -73.6419 },
+      { label: "Parque Las Malocas, Villavicencio", lat: 4.1124, lng: -73.6552 },
+      { label: "Hospital Departamental de Villavicencio", lat: 4.1458, lng: -73.6289 },
+      { label: "Catama, Villavicencio", lat: 4.1695, lng: -73.6184 },
+      { label: "Bosques de Abajam, Villavicencio", lat: 4.1618, lng: -73.6215 },
+      { label: "San Benito, Villavicencio", lat: 4.1359, lng: -73.6412 },
+      { label: "Brisas del Guatiquía, Villavicencio", lat: 4.1635, lng: -73.6362 }
+    ];
+
+    const VVC_CENTER = [4.1420, -73.6266];
+    const VVC_BOUNDS = L.latLngBounds([4.0400, -73.7300], [4.2400, -73.5200]);
+
+    const mapState = {
+      map: null,
+      mode: "pickup",
+      pickupCoords: null,
+      dropoffCoords: null,
+      pickupMarker: null,
+      dropoffMarker: null,
+      routeLine: null,
+      distanceKm: null
+    };
+
+    function ensureVillavicencioMap() {
+      const container = document.getElementById("vvcMap");
+      if (!container || typeof L === "undefined") return;
+
+      if (!mapState.map) {
+        mapState.map = L.map("vvcMap", {
+          center: VVC_CENTER,
+          zoom: 13,
+          maxBounds: VVC_BOUNDS.pad(0.25),
+          maxBoundsViscosity: 0.7
+        });
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "© OpenStreetMap • Villavicencio"
+        }).addTo(mapState.map);
+
+        mapState.map.on("click", async (e) => {
+          const { lat, lng } = e.latlng;
+          const label = await reverseGeocodeVillavicencio(lat, lng);
+          if (mapState.mode === "pickup") {
+            setPickupPoint(lat, lng, label);
+            if (!mapState.dropoffCoords) setMapMode("dropoff");
+          } else {
+            setDropoffPoint(lat, lng, label);
+          }
+        });
+      }
+
+      setTimeout(() => mapState.map?.invalidateSize(), 120);
+    }
+
+    function setMapMode(nextMode) {
+      mapState.mode = nextMode;
+      const btnP = document.getElementById("btnModePickup");
+      const btnD = document.getElementById("btnModeDropoff");
+      if (!btnP || !btnD) return;
+
+      if (nextMode === "pickup") {
+        btnP.className = "btn bg-emerald-500 text-slate-950 font-bold text-xs";
+        btnD.className = "btn bg-slate-800 text-slate-200 border border-slate-700 text-xs";
+      } else {
+        btnD.className = "btn bg-sky-500 text-slate-950 font-bold text-xs";
+        btnP.className = "btn bg-slate-800 text-slate-200 border border-slate-700 text-xs";
+      }
+    }
+
+    function normalizeText(s) {
+      return String(s || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    }
+
+    async function searchVillavicencioAddresses(queryText) {
+      const qNorm = normalizeText(queryText);
+      const localMatches = VVC_LANDMARKS
+        .filter((item) => !qNorm || normalizeText(item.label).includes(qNorm))
+        .slice(0, 5)
+        .map((item) => ({
+          label: item.label,
+          sublabel: "Punto clave / Barrio • Villavicencio",
+          lat: item.lat,
+          lng: item.lng
+        }));
+
+      if (queryText.trim().length < 2) return localMatches;
+
+      try {
+        const searchQuery = `${queryText.trim()}, Villavicencio, Meta, Colombia`;
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=co&q=${encodeURIComponent(searchQuery)}`;
+        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        if (!res.ok) return localMatches;
+        const rows = await res.json();
+        const remoteMatches = (rows || [])
+          .map((r) => {
+            const parts = String(r.display_name || "").split(",").map((p) => p.trim());
+            const shortTitle = parts.slice(0, 3).join(", ");
+            return {
+              label: shortTitle.includes("Villavicencio") ? shortTitle : `${shortTitle}, Villavicencio`,
+              sublabel: "Dirección / Calle • Villavicencio",
+              lat: Number(r.lat),
+              lng: Number(r.lon)
+            };
+          })
+          .filter((x) => !Number.isNaN(x.lat) && !Number.isNaN(x.lng));
+
+        return [...localMatches, ...remoteMatches].slice(0, 7);
+      } catch (_) {
+        return localMatches;
+      }
+    }
+
+    function attachAddressAutocomplete(inputId, listId, targetType) {
+      const inputEl = document.getElementById(inputId);
+      const listEl = document.getElementById(listId);
+      if (!inputEl || !listEl) return;
+
+      let debounceTimer = null;
+
+      const renderSuggestions = async () => {
+        const val = inputEl.value;
+        const results = await searchVillavicencioAddresses(val);
+        if (!results.length) {
+          listEl.classList.add("hidden");
+          return;
+        }
+        listEl.innerHTML = results
+          .map(
+            (item, idx) => `
+            <button type="button" data-idx="${idx}" class="w-full text-left px-3 py-2.5 hover:bg-slate-800 border-b border-slate-800/70 last:border-b-0 block">
+              <p class="text-xs font-bold text-white">${item.label}</p>
+              <p class="text-[11px] text-sky-400">${item.sublabel}</p>
+            </button>`
+          )
+          .join("");
+        listEl.classList.remove("hidden");
+
+        listEl.querySelectorAll("button[data-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const chosen = results[Number(btn.dataset.idx)];
+            if (!chosen) return;
+            ensureVillavicencioMap();
+            if (targetType === "pickup") {
+              setPickupPoint(chosen.lat, chosen.lng, chosen.label);
+              if (!mapState.dropoffCoords) setMapMode("dropoff");
+            } else {
+              setDropoffPoint(chosen.lat, chosen.lng, chosen.label);
+            }
+            mapState.map?.setView([chosen.lat, chosen.lng], 15);
+            listEl.classList.add("hidden");
+          });
+        });
+      };
+
+      inputEl.addEventListener("focus", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(renderSuggestions, 120);
+      });
+
+      inputEl.addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(renderSuggestions, 260);
+      });
+
+      document.addEventListener("click", (ev) => {
+        if (!inputEl.contains(ev.target) && !listEl.contains(ev.target)) {
+          listEl.classList.add("hidden");
+        }
+      });
+    }
+
+    attachAddressAutocomplete("ordPickup", "pickupSuggestions", "pickup");
+    attachAddressAutocomplete("ordDropoff", "dropoffSuggestions", "dropoff");
+
+    async function reverseGeocodeVillavicencio(lat, lng) {
+      const fallback = `Villavicencio (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+      try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=17`;
+        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        if (!res.ok) return fallback;
+        const data = await res.json();
+        const addr = data.address || {};
+        const road = addr.road || addr.pedestrian || addr.suburb || addr.neighbourhood || "";
+        const house = addr.house_number ? ` # ${addr.house_number}` : "";
+        const neighborhood = addr.suburb || addr.neighbourhood || "";
+        const parts = [road + house, neighborhood && neighborhood !== road ? neighborhood : "", "Villavicencio"].filter(Boolean);
+        return parts.length ? parts.join(", ") : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function setPickupPoint(lat, lng, labelText) {
+      mapState.pickupCoords = [lat, lng];
+      if (!mapState.map) return;
+      if (mapState.pickupMarker) {
+        mapState.pickupMarker.setLatLng([lat, lng]);
+      } else {
+        mapState.pickupMarker = L.circleMarker([lat, lng], {
+          radius: 9,
+          fillColor: "#10b981",
+          color: "#ffffff",
+          weight: 2,
+          fillOpacity: 0.95
+        })
+          .addTo(mapState.map)
+          .bindTooltip("Recogida (A)", { permanent: false });
+      }
+      const inp = document.getElementById("ordPickup");
+      if (inp) inp.value = labelText;
+      updateMapRouteAndFare();
+    }
+
+    function setDropoffPoint(lat, lng, labelText) {
+      mapState.dropoffCoords = [lat, lng];
+      if (!mapState.map) return;
+      if (mapState.dropoffMarker) {
+        mapState.dropoffMarker.setLatLng([lat, lng]);
+      } else {
+        mapState.dropoffMarker = L.circleMarker([lat, lng], {
+          radius: 9,
+          fillColor: "#38bdf8",
+          color: "#ffffff",
+          weight: 2,
+          fillOpacity: 0.95
+        })
+          .addTo(mapState.map)
+          .bindTooltip("Entrega (B)", { permanent: false });
+      }
+      const inp = document.getElementById("ordDropoff");
+      if (inp) inp.value = labelTex
+      function setDropoffPoint(lat, lng, labelText) {
+      mapState.dropoffCoords = [lat, lng];
+      if (!mapState.map) return;
+      if (mapState.dropoffMarker) {
+        mapState.dropoffMarker.setLatLng([lat, lng]);
+      } else {
+        mapState.dropoffMarker = L.circleMarker([lat, lng], {
+          radius: 9,
+          fillColor: "#38bdf8",
+          color: "#ffffff",
+          weight: 2,
+          fillOpacity: 0.95
+        })
+          .addTo(mapState.map)
+          .bindTooltip("Entrega (B)", { permanent: false });
+      }
+      const inp = document.getElementById("ordDropoff");
+      if (inp) inp.value = labelText;
+      updateMapRouteAndFare();
+    }
+
+    function haversineKm([lat1, lon1], [lat2, lon2]) {
+      const toRad = (v) => (v * Math.PI) / 180;
+      const R = 6371;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    async function updateMapRouteAndFare() {
+      const infoEl = document.getElementById("routeDistanceInfo");
+      if (!mapState.pickupCoords || !mapState.dropoffCoords || !mapState.map) return;
+
+      const [latA, lonA] = mapState.pickupCoords;
+      const [latB, lonB] = mapState.dropoffCoords;
+
+      let km = haversineKm([latA, lonA], [latB, lonB]) * 1.25;
+      let coordsList = [
+        [latA, lonA],
+        [latB, lonB]
+      ];
+
+      try {
+        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${lonA},${latA};${lonB},${latB}?overview=full&geometries=geojson`;
+        const resp = await fetch(osrmUrl);
+        if (resp.ok) {
+          const json = await resp.json();
+          const route = json.routes?.[0];
+          if (route && route.distance) km = route.distance / 1000;
+          if (route?.geometry?.coordinates?.length) {
+            coordsList = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          }
+        }
+      } catch (_) {}
+
+      if (mapState.routeLine) mapState.map.removeLayer(mapState.routeLine);
+      mapState.routeLine = L.polyline(coordsList, {
+        color: "#38bdf8",
+        weight: 4,
+        dashArray: "6, 6"
+      }).addTo(mapState.map);
+
+      mapState.map.fitBounds(mapState.routeLine.getBounds().pad(0.25));
+
+      mapState.distanceKm = Number(km.toFixed(2));
+      const rawFare = 5000 + km * 1200;
+      const suggestedFare = Math.max(5500, Math.round(rawFare / 500) * 500);
+
+      const amountInp = document.getElementById("ordAmount");
+      if (amountInp && !amountInp.dataset.manualEdit) {
+        amountInp.value = String(suggestedFare);
+      }
+
+      if (infoEl) {
+        infoEl.textContent = `Distancia aprox: ${mapState.distanceKm} km en Villavicencio • Sugerido: ${fmtCOP(suggestedFare)}`;
+      }
+    }
+
+    function clearMapPoints() {
+      mapState.pickupCoords = null;
+      mapState.dropoffCoords = null;
+      mapState.distanceKm = null;
+      if (mapState.pickupMarker && mapState.map) {
+        mapState.map.removeLayer(mapState.pickupMarker);
+        mapState.pickupMarker = null;
+      }
+      if (mapState.dropoffMarker && mapState.map) {
+        mapState.map.removeLayer(mapState.dropoffMarker);
+        mapState.dropoffMarker = null;
+      }
+      if (mapState.routeLine && mapState.map) {
+        mapState.map.removeLayer(mapState.routeLine);
+        mapState.routeLine = null;
+      }
+      const amountInp = document.getElementById("ordAmount");
+      if (amountInp) delete amountInp.dataset.manualEdit;
+      const infoEl = document.getElementById("routeDistanceInfo");
+      if (infoEl) infoEl.textContent = "Escribe una dirección o toca el mapa para fijar Recogida (A) y Entrega (B).";
+      setMapMode("pickup");
+    }
+
+    document.getElementById("btnModePickup")?.addEventListener("click", () => setMapMode("pickup"));
+    document.getElementById("btnModeDropoff")?.addEventListener("click", () => setMapMode("dropoff"));
+    document.getElementById("btnClearMapPoints")?.addEventListener("click", clearMapPoints);
+    document.getElementById("ordAmount")?.addEventListener("input", (e) => {
+      e.target.dataset.manualEdit = "1";
+    });
+
+    document.getElementById("btnMyLocation")?.addEventListener("click", () => {
+      if (!navigator.geolocation) return showToast("GPS no disponible en este dispositivo.", true);
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          mapState.map?.setView([lat, lng], 15);
+          const label = await reverseGeocodeVillavicencio(lat, lng);
+          if (mapState.mode === "pickup") {
+            setPickupPoint(lat, lng, label);
+            setMapMode("dropoff");
+          } else {
+            setDropoffPoint(lat, lng, label);
+          }
+        },
+        () => showToast("No se pudo obtener tu ubicación actual.", true)
+      );
+    });
+
+    let audioCtx = null;
+
+    function unlockAudio() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        return audioCtx;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function playToneSegment(ctx, startOffset, duration, freqStart, freqEnd, type = "sawtooth", gainPeak = 0.28) {
+      const now = ctx.currentTime + startOffset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(60, freqEnd), now + duration);
+      }
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.04);
+      gain.gain.setValueAtTime(gainPeak, now + Math.max(0.05, duration - 0.08));
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    function triggerManagerLongAlert() {
+      if (navigator.vibrate) {
+        navigator.vibrate([500, 180, 500, 180, 650, 180, 750]);
+      }
+      const ctx = unlockAudio();
+      if (!ctx) return;
+
+      playToneSegment(ctx, 0.0, 0.55, 520, 880, "sawtooth", 0.24);
+      playToneSegment(ctx, 0.65, 0.55, 520, 880, "sawtooth", 0.24);
+      playToneSegment(ctx, 1.30, 0.65, 620, 1040, "triangle", 0.28);
+      playToneSegment(ctx, 2.05, 0.55, 580, 960, "sawtooth", 0.25);
+      playToneSegment(ctx, 2.70, 0.65, 740, 1180, "square", 0.18);
+    }
+
+    function triggerDriverLongAlert() {
+      if (navigator.vibrate) {
+        navigator.vibrate([650, 200, 650, 200, 800, 200, 800]);
+      }
+      const ctx = unlockAudio();
+      if (!ctx) return;
+
+      playToneSegment(ctx, 0.0, 0.65, 440, 660, "square", 0.18);
+      playToneSegment(ctx, 0.75, 0.65, 660, 880, "square", 0.18);
+      playToneSegment(ctx, 1.50, 0.75, 550, 990, "sawtooth", 0.26);
+      playToneSegment(ctx, 2.35, 1.10, 880, 1240, "triangle", 0.30);
+    }
+
+    document.addEventListener("pointerdown", () => unlockAudio(), { passive: true });
+
+    document.getElementById("btnSoundArm").addEventListener("click", () => {
+      unlockAudio();
+      showToast("Probando alerta larga de domiciliario + vibración...");
+      triggerDriverLongAlert();
+    });
+
+    function detectNewOrdersAndAlert(nextOrders) {
+      const prevMap = state.knownOrderSnapshots;
+      const nextMap = new Map();
+      for (const o of nextOrders) {
+        nextMap.set(o.id, `${o.status}|${o.driverId || ""}`);
+      }
+
+      if (!state.ordersInitialized) {
+        state.ordersInitialized = true;
+        state.knownOrderSnapshots = nextMap;
+        return;
+      }
+
+      const u = state.currentUser;
+      if (u && u.status !== "suspendido") {
+        if (u.role === "gerente") {
+          const hasNewForManager = nextOrders.some(
+            (o) => !prevMap.has(o.id) && o.managerId === u.id && o.status === "pendiente"
+          );
+          if (hasNewForManager) {
+            triggerManagerLongAlert();
+            showToast("🚨 ¡NUEVO PEDIDO EN TU EMPRESA!");
+          }
+        } else if (u.role === "domiciliario") {
+          const hasNewForDriver = nextOrders.some((o) => {
+            if (o.managerId !== u.managerId) return false;
+            const wasKnown = prevMap.has(o.id);
+            const prevSig = prevMap.get(o.id) || "";
+            const isAvailableToMe = o.status === "pendiente" && !o.driverId;
+            const newlyAssignedToMe = o.driverId === u.id && !prevSig.endsWith(`|${u.id}`);
+            return (!wasKnown && (isAvailableToMe || o.driverId === u.id)) || newlyAssignedToMe;
+          });
+          if (hasNewForDriver) {
+            triggerDriverLongAlert();
+            showToast("🛵 ¡NUEVO DOMICILIO DISPONIBLE / ASIGNADO!");
+          }
+        }
+      }
+
+      state.knownOrderSnapshots = nextMap;
+    }
+
+    const fmtCOP = (val) =>
+      new Intl.NumberFormat("es-CO", {
+        style: "currency",
+        currency: "COP",
+        maximumFractionDigits: 0
+      }).format(Number(val || 0));
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-xl text-sm font-medium border ${
+        isError
+          ? "bg-rose-950 border-rose-500/50 text-rose-200"
+          : "bg-slate-900 border-sky-400/50 text-white"
+      }`;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+    }
+
+    function showDiag(msg) {
+      const banner = document.getElementById("diagBanner");
+      const text = document.getElementById("diagMessage");
+      text.textContent = msg;
+      banner.classList.remove("hidden");
+    }
+
+    function hideDiag() {
+      document.getElementById("diagBanner").classList.add("hidden");
+    }
+
+    function getScopedOrdersForCurrentUser() {
+      const u = state.currentUser;
+      if (!u) return [];
+      if (u.role === "gerente") return state.orders.filter((o) => o.managerId === u.id);
+      if (u.role === "domiciliario") return state.orders.filter((o) => o.driverId === u.id);
+      return state.orders;
+    }
+
+    function computeOrderEarningsForUser(o) {
+      const u = state.currentUser;
+      const amount = Number(o.amount || 0);
+      const pct = Number(o.commissionPct ?? 0);
+      const commission = o.commissionAmount != null ? Number(o.commissionAmount) : Math.round((amount * pct) / 100);
+      const driverNet = o.driverNet != null ? Number(o.driverNet) : Math.max(0, amount - commission);
+
+      if (u?.role === "domiciliario") return driverNet;
+      if (u?.role === "gerente") return commission;
+      return amount;
+    }
+
+    function isSameLocalDay(msA, msB) {
+      const a = new Date(msA);
+      const b = new Date(msB);
+      return (
+        a.getFullYear() === b.getFullYear() &&
+        a.getMonth() === b.getMonth() &&
+        a.getDate() === b.getDate()
+      );
+    }
+
+    async function initAuthAndListeners() {
+      const statusEl = document.getElementById("connStatus");
+      try {
+        await signInAnonymously(auth);
+        statusEl.textContent = "Conectado en tiempo real • domi-saas";
+        statusEl.className = "text-xs text-emerald-400";
+        hideDiag();
+      } catch (err) {
+        console.warn("Auth anónimo:", err);
+        statusEl.textContent = "Conexión directa Firestore • domi-saas";
+        statusEl.className = "text-xs text-sky-400";
+        showDiag(
+          "Si ves errores de permiso, activa 'Anónimo' en Firebase Authentication o revisa las reglas de Firestore (" +
+            err.message +
+            ")."
+        );
+      }
+
+      onSnapshot(
+        collection(db, "usuarios"),
+        (snap) => {
+          state.users = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          state.usersLoaded = true;
+
+          if (state.currentUser) {
+            const fresh = state.users.find((u) => u.id === state.currentUser.id);
+            if (!fresh || fresh.status === "suspendido") {
+              showToast("Tu cuenta fue suspendida o eliminada.", true);
+              logoutUser();
+              return;
+            }
+            state.currentUser = fresh;
+          }
+          renderRouter();
+        },
+        (err) => {
+          document.getElementById("viewLoading").classList.add("hidden");
+          showDiag("Error leyendo colección 'usuarios': " + err.message);
+        }
+      );
+
+      onSnapshot(
+        query(collection(db, "pedidos"), orderBy("createdAtMs", "asc")),
+        (snap) => {
+          state.orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          detectNewOrdersAndAlert(state.orders);
+          renderTodayAccumulator();
+          renderPerformance();
+          renderOrders();
+          renderClientOrders();
+          renderSheet();
+          renderKPIs();
+        },
+        (err) => showDiag("Error leyendo 'pedidos': " + err.message)
+      );
+
+      onSnapshot(
+        query(collection(db, "movimientos"), orderBy("createdAtMs", "desc")),
+        (snap) => {
+          state.movements = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderCashiers();
+        },
+        (err) => showDiag("Error leyendo 'movimientos': " + err.message)
+      );
+
+      onSnapshot(
+        query(collection(db, "cortes_nocturnos"), orderBy("createdAtMs", "desc")),
+        (snap) => {
+          state.nightCuts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          renderNightCuts();
+        },
+        (err) => showDiag("Error leyendo 'cortes_nocturnos': " + err.message)
+      );
+    }
+
+    function renderRouter() {
+      document.getElementById("viewLoading").classList.add("hidden");
+
+      if (state.qrCompanyId) {
+        renderClientQRView();
+        return;
+      }
+
+      if (state.usersLoaded && state.users.length === 0) {
+        document.getElementById("viewBootstrap").classList.remove("hidden");
+        document.getElementById("viewLogin").classList.add("hidden");
+        document.getElementById("viewDashboard").classList.add("hidden");
+        document.getElementById("headerSession").classList.add("hidden");
+        return;
+      }
+
+      document.getElementById("viewBootstrap").classList.add("hidden");
+
+      if (!state.currentUser) {
+        document.getElementById("viewLogin").classList.remove("hidden");
+        document.getElementById("viewDashboard").classList.add("hidden");
+        document.getElementById("headerSession").classList.add("hidden");
+        return;
+      }
+
+      document.getElementById("viewLogin").classList.add("hidden");
+      document.getElementById("viewDashboard").classList.remove("hidden");
+      document.getElementById("headerSession").classList.remove("hidden");
+      document.getElementById("headerSession").classList.add("flex");
+      document.getElementById("hdrUserName").textContent = state.currentUser.name;
+      document.getElementById("hdrUserRole").textContent = state.currentUser.role;
+
+      buildTabsForRole();
+      renderTodayAccumulator();
+      renderKPIs();
+      renderActiveSection();
+    }
+
+    document.getElementById("formBootstrap").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (state.users.length > 0) return showToast("Ya existe un Super Admin.", true);
+
+      const name = document.getElementById("bootName").value.trim();
+      const email = document.getElementById("bootEmail").value.trim().toLowerCase();
+      const phone = document.getElementById("bootPhone").value.trim();
+      const pin = document.getElementById("bootPin").value.trim();
+
+      try {
+        const ref = await addDoc(collection(db, "usuarios"), {
+          name,
+          email,
+          phone,
+          pin,
+          role: "super_admin",
+          status: "activo",
+          balance: 0,
+          commissionPct: 0,
+          createdAt: serverTimestamp()
+        });
+        state.currentUser = { id: ref.id, name, email, phone, pin, role: "super_admin", status: "activo", balance: 0 };
+        showToast("Cuenta Super Admin creada.");
+        renderRouter();
+      } catch (err) {
+        showToast("Error al crear Super Admin: " + err.message, true);
+      }
+    });
+
+    document.getElementById("formLogin").addEventListener("submit", (e) => {
+      e.preventDefault();
+      unlockAudio();
+      const idInput = document.getElementById("loginId").value.trim().toLowerCase();
+      const pinInput = document.getElementById("loginPin").value.trim();
+
+      const found = state.users.find(
+        (u) =>
+          u.role !== "cliente_qr" &&
+          u.pin === pinInput &&
+          ((u.email && u.email.toLowerCase() === idInput) || (u.phone && u.phone.toLowerCase() === idInput))
+      );
+
+      if (!found) return showToast("Credenciales inválidas.", true);
+      if (found.status === "suspendido") return showToast("Esta cuenta está suspendida.", true);
+
+      state.currentUser = found;
+      state.activeTab = null;
+      showToast(`Bienvenido, ${found.name}`);
+      renderRouter();
+    });
+
+    function logoutUser() {
+      state.currentUser = null;
+      state.activeTab = null;
+      renderRouter();
+    }
+    document.getElementById("btnLogout").addEventListener("click", logoutUser);
+
+    function buildTabsForRole() {
+      const role = state.currentUser.role;
+      const tabsBar = document.getElementById("tabsBar");
+      const allowed = [];
+
+      if (role === "super_admin") {
+        allowed.push(
+          { id: "performance", label: "Rendimientos" },
+          { id: "managers", label: "Gerentes y Empresas" },
+          { id: "cashiers", label: "Cajeros y Corte" },
+          { id: "drivers", label: "Domiciliarios" },
+          { id: "orders", label: "Pedidos (FIFO)" },
+          { id: "sheets", label: "Hoja de Cálculo" }
+        );
+      } else if (role === "gerente") {
+        allowed.push(
+          { id: "orders", label: "Pedidos (FIFO)" },
+          { id: "performance", label: "Rendimientos" },
+          { id: "drivers", label: "Mis Domiciliarios y QR" },
+          { id: "sheets", label: "Hoja de Cálculo" }
+        );
+      } else if (role === "cajero") {
+        allowed.push(
+          { id: "cashiers", label: "Recargas y Corte Nocturno" },
+          { id: "performance", label: "Rendimientos" }
+        );
+      } else if (role === "domiciliario") {
+        allowed.push(
+          { id: "orders", label: "Mis Pedidos" },
+          { id: "performance", label: "Mis Rendimientos" },
+          { id: "sheets", label: "Mi Turno" }
+        );
+      }
+
+      if (!state.activeTab || !allowed.some((t) => t.id === state.activeTab)) {
+        state.activeTab = allowed[0].id;
+      }
+
+      tabsBar.innerHTML = allowed
+        .map(
+          (t) => `
+          <button data-tab="${t.id}" class="btn text-sm ${
+            state.activeTab === t.id
+              ? "bg-sky-500 text-slate-950 font-bold"
+              : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
+          }">${t.label}</button>`
+        )
+        .join("");
+
+      tabsBar.querySelectorAll("button[data-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeTab = btn.dataset.tab;
+          buildTabsForRole();
+          renderActiveSection();
+        });
+      });
+    }
+
+    function renderActiveSection() {
+      const sections = {
+        performance: "secPerformance",
+        managers: "secAdminManagers",
+        cashiers: "secCashiers",
+        drivers: "secDrivers",
+        orders: "secOrders",
+        sheets: "secSheets"
+      };
+      Object.values(sections).forEach((id) => document.getElementById(id).classList.add("hidden"));
+      const targetId = sections[state.activeTab];
+      if (targetId) {
+        document.getElementById(targetI
+                                    function renderActiveSection() {
+      const sections = {
+        performance: "secPerformance",
+        managers: "secAdminManagers",
+        cashiers: "secCashiers",
+        drivers: "secDrivers",
+        orders: "secOrders",
+        sheets: "secSheets"
+      };
+      Object.values(sections).forEach((id) => document.getElementById(id).classList.add("hidden"));
+      const targetId = sections[state.activeTab];
+      if (targetId) {
+        document.getElementById(targetId).classList.remove("hidden");
+      }
+
+      renderPerformance();
+      renderManagers();
+      renderCashiers();
+      renderNightCuts();
+      renderDrivers();
+      renderOrders();
+      renderSheet();
+    }
+
+    function renderTodayAccumulator() {
+      if (!state.currentUser) return;
+      const nowMs = Date.now();
+      const scoped = getScopedOrdersForCurrentUser();
+      const todayDelivered = scoped.filter(
+        (o) => o.status === "entregado" && isSameLocalDay(o.deliveredAtMs || o.createdAtMs || 0, nowMs)
+      );
+
+      const count = todayDelivered.length;
+      const grossSum = todayDelivered.reduce((acc, o) => acc + Number(o.amount || 0), 0);
+      const netSum = todayDelivered.reduce((acc, o) => acc + computeOrderEarningsForUser(o), 0);
+
+      document.getElementById("todayCountVal").textContent = String(count);
+      document.getElementById("todayTotalVal").textContent = fmtCOP(grossSum);
+      document.getElementById("todayNetVal").textContent = fmtCOP(netSum);
+
+      const labelRole =
+        state.currentUser.role === "domiciliario"
+          ? "Tu ganancia neta acumulada hoy"
+          : state.currentUser.role === "gerente"
+          ? "Tus comisiones acumuladas hoy"
+          : "Volumen total entregado hoy";
+
+      document.getElementById("todaySummaryLine").textContent = `${labelRole} • Actualización automática en vivo.`;
+    }
+
+    function getPeriodCutoffMs(period) {
+      const now = Date.now();
+      if (period === "day") {
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        return start.getTime();
+      }
+      if (period === "week") return now - 7 * 24 * 60 * 60 * 1000;
+      if (period === "fortnight") return now - 15 * 24 * 60 * 60 * 1000;
+      if (period === "month") return now - 30 * 24 * 60 * 60 * 1000;
+      return 0;
+    }
+
+    function renderPerformance() {
+      const cardsGrid = document.getElementById("perfCardsGrid");
+      const breakdownBox = document.getElementById("perfBreakdownList");
+      const detailTitle = document.getElementById("perfDetailTitle");
+      if (!cardsGrid || !breakdownBox || !state.currentUser) return;
+
+      const scoped = getScopedOrdersForCurrentUser().filter((o) => o.status === "entregado");
+
+      const periodDefs = [
+        { key: "day", label: "Hoy", cutoff: getPeriodCutoffMs("day") },
+        { key: "week", label: "Semanal (7 días)", cutoff: getPeriodCutoffMs("week") },
+        { key: "fortnight", label: "Quincenal (15 días)", cutoff: getPeriodCutoffMs("fortnight") },
+        { key: "month", label: "Mensual (30 días)", cutoff: getPeriodCutoffMs("month") }
+      ];
+
+      cardsGrid.innerHTML = periodDefs
+        .map((p) => {
+          const items = scoped.filter((o) => (o.deliveredAtMs || o.createdAtMs || 0) >= p.cutoff);
+          const gross = items.reduce((a, b) => a + Number(b.amount || 0), 0);
+          const net = items.reduce((a, b) => a + computeOrderEarningsForUser(b), 0);
+          const isSelected = state.perfPeriod === p.key;
+
+          return `
+            <div data-pick-period="${p.key}" class="cursor-pointer bg-[#0b0f19] rounded-xl p-4 border transition ${
+              isSelected ? "border-sky-400 ring-1 ring-sky-400/50" : "border-slate-800 hover:border-slate-700"
+            }">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase text-sky-400">${p.label}</span>
+                <span class="text-xs text-slate-400">${items.length} pedidos</span>
+              </div>
+              <p class="text-lg font-black text-emerald-400 mt-2">${fmtCOP(net)}</p>
+              <p class="text-xs text-slate-400 mt-0.5">Bruto: ${fmtCOP(gross)}</p>
+            </div>`;
+        })
+        .join("");
+
+      cardsGrid.querySelectorAll("[data-pick-period]").forEach((el) => {
+        el.addEventListener("click", () => {
+          state.perfPeriod = el.dataset.pickPeriod;
+          syncPeriodButtons();
+          renderPerformance();
+        });
+      });
+
+      const activeDef =
+        periodDefs.find((p) => p.key === state.perfPeriod) || {
+          key: "all",
+          label: "Histórico Completo",
+          cutoff: 0
+        };
+
+      const selectedOrders = scoped.filter((o) => (o.deliveredAtMs || o.createdAtMs || 0) >= activeDef.cutoff);
+      detailTitle.textContent = `Desglose: ${activeDef.label} (${selectedOrders.length} entregados)`;
+
+      const mapGroups = new Map();
+      for (const o of selectedOrders) {
+        const key = o.driverId || o.managerId || "sin_asignar";
+        const prev = mapGroups.get(key) || {
+          title: o.driverName || o.companyName || "Operación",
+          subtitle: o.companyName || "Empresa",
+          count: 0,
+          gross: 0,
+          net: 0
+        };
+        prev.count += 1;
+        prev.gross += Number(o.amount || 0);
+        prev.net += computeOrderEarningsForUser(o);
+        mapGroups.set(key, prev);
+      }
+
+      const groups = [...mapGroups.values()].sort((a, b) => b.net - a.net);
+
+      if (groups.length === 0) {
+        breakdownBox.innerHTML = `<p class="text-xs text-slate-400">No hay entregas registradas en este período.</p>`;
+        return;
+      }
+
+      breakdownBox.innerHTML = groups
+        .map(
+          (g) => `
+          <div class="bg-[#0b0f19] border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <p class="font-bold text-white">${g.title}</p>
+              <p class="text-slate-400">${g.subtitle} • ${g.count} entregas • Bruto: ${fmtCOP(g.gross)}</p>
+            </div>
+            <span class="font-black text-emerald-400 text-sm">${fmtCOP(g.net)}</span>
+          </div>`
+        )
+        .join("");
+    }
+
+    function syncPeriodButtons() {
+      document.querySelectorAll("#perfPeriodButtons button[data-period]").forEach((btn) => {
+        const active = btn.dataset.period === state.perfPeriod;
+        btn.className = active
+          ? "btn bg-sky-500 text-slate-950 font-bold text-xs"
+          : "btn bg-slate-800 text-slate-300 text-xs";
+      });
+    }
+
+    document.querySelectorAll("#perfPeriodButtons button[data-period]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.perfPeriod = btn.dataset.period;
+        syncPeriodButtons();
+        renderPerformance();
+      });
+    });
+
+    function renderKPIs() {
+      if (!state.currentUser) return;
+      const u = state.currentUser;
+      const kpiGrid = document.getElementById("kpiGrid");
+      const openMoves = state.movements.filter((m) => m.shiftStatus === "abierto");
+      const openSum = openMoves.reduce((acc, m) => acc + Number(m.amount || 0), 0);
+      const deliveredOrders = state.orders.filter((o) => o.status === "entregado");
+
+      let cards = [];
+      if (u.role === "super_admin") {
+        const managersCount = state.users.filter((x) => x.role === "gerente").length;
+        cards = [
+          { title: "Gerentes Activos", val: managersCount, color: "text-sky-400" },
+          { title: "Turno Caja Abierto", val: fmtCOP(openSum), color: "text-emerald-400" },
+          { title: "Pedidos Entregados", val: deliveredOrders.length, color: "text-amber-400" },
+          { title: "Total Pedidos", val: state.orders.length, color: "text-white" }
+        ];
+      } else if (u.role === "gerente") {
+        const myDrivers = state.users.filter((x) => x.role === "domiciliario" && x.managerId === u.id);
+        cards = [
+          { title: "Mi Saldo Disponible", val: fmtCOP(u.balance), color: "text-emerald-400" },
+          { title: "Mi Comisión (%)", val: `${u.commissionPct || 0}%`, color: "text-sky-400" },
+          { title: "Mis Domiciliarios", val: myDrivers.length, color: "text-amber-400" },
+          { title: "Pedidos Empresa", val: state.orders.filter((o) => o.managerId === u.id).length, color: "text-white" }
+        ];
+      } else if (u.role === "cajero") {
+        const myOpen = openMoves.filter((m) => m.cashierId === u.id);
+        const myOpenSum = myOpen.reduce((acc, m) => acc + Number(m.amount || 0), 0);
+        cards = [
+          { title: "Recargas Mi Turno", val: fmtCOP(myOpenSum), color: "text-emerald-400" },
+          { title: "Movimientos Abiertos", val: myOpen.length, color: "text-sky-400" },
+          { title: "Total Turno Global", val: fmtCOP(openSum), color: "text-amber-400" },
+          { title: "Cortes Realizados", val: state.nightCuts.length, color: "text-white" }
+        ];
+      } else if (u.role === "domiciliario") {
+        const myDone = deliveredOrders.filter((o) => o.driverId === u.id);
+        cards = [
+          { title: "Mi Saldo Actual", val: fmtCOP(u.balance), color: "text-emerald-400" },
+          { title: "Entregados Total", val: myDone.length, color: "text-sky-400" },
+          { title: "Comisión Empresa", val: `${u.commissionPct || 0}%`, color: "text-amber-400" },
+          { title: "Estado Cuenta", val: (u.status || "activo").toUpperCase(), color: "text-white" }
+        ];
+      }
+
+      kpiGrid.innerHTML = cards
+        .map(
+          (c) => `
+          <div class="card p-4">
+            <p class="text-xs text-slate-400">${c.title}</p>
+            <p class="text-xl font-black mt-1 ${c.color}">${c.val}</p>
+          </div>`
+        )
+        .join("");
+    }
+
+    document.getElementById("formCreateManager").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (state.currentUser?.role !== "super_admin") return;
+
+      const name = document.getElementById("mgrName").value.trim();
+      const companyName = document.getElementById("mgrCompany").value.trim();
+      const email = document.getElementById("mgrEmail").value.trim().toLowerCase();
+      const phone = document.getElementById("mgrPhone").value.trim();
+      const pin = document.getElementById("mgrPin").value.trim();
+
+      try {
+        await addDoc(collection(db, "usuarios"), {
+          name,
+          companyName,
+          email,
+          phone,
+          pin,
+          role: "gerente",
+          status: "activo",
+          balance: 0,
+          commissionPct: 10,
+          createdAt: serverTimestamp()
+        });
+        e.target.reset();
+        showToast("Gerente creado.");
+      } catch (err) {
+        showToast("Error al crear gerente: " + err.message, true);
+      }
+    });
+
+    function getCompanyQrUrl(managerId) {
+      const base = window.location.href.split("?")[0];
+      return `${base}?empresa=${encodeURIComponent(managerId)}`;
+    }
+
+    function renderManagers() {
+      const box = document.getElementById("managersList");
+      if (!box) return;
+      const managers = state.users.filter((u) => u.role === "gerente");
+
+      if (managers.length === 0) {
+        box.innerHTML = `<p class="text-sm text-slate-400">No hay gerentes registrados aún.</p>`;
+        return;
+      }
+
+      box.innerHTML = managers
+        .map((m) => {
+          const isSuspended = m.status === "suspendido";
+          return `
+            <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-white">${m.companyName || "Empresa"}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full ${
+                    isSuspended ? "bg-rose-500/20 text-rose-300" : "bg-emerald-500/20 text-emerald-300"
+                  }">${m.status || "activo"}</span>
+                </div>
+                <p class="text-xs text-slate-400">Gerente: ${m.name} • Cel: ${m.phone} • Correo: ${m.email}</p>
+                <p class="text-sm font-bold text-emerald-400">Saldo: ${fmtCOP(m.balance)} • Comisión: ${m.commissionPct || 0}%</p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button data-action="recargar" data-id="${m.id}" class="btn bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs">
+                  + Recargar
+                </button>
+                <button data-action="quitar" data-id="${m.id}" class="btn bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 text-xs">
+                  - Quitar Saldo
+                </button>
+                <button data-action="toggle" data-id="${m.id}" class="btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs">
+                  ${isSuspended ? "Activar" : "Suspender"}
+                </button>
+                <button data-action="qr" data-id="${m.id}" class="btn bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 text-xs">
+                  Ver QR Clientes
+                </button>
+                <button data-action="borrar" data-id="${m.id}" class="btn bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs">
+                  Eliminar
+                </button>
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      box.querySelectorAll("button[data-action]").forEach((btn) => {
+        btn.addEventListener("click", () => handleManagerAction(btn.dataset.action, btn.dataset.id));
+      });
+    }
+
+    async function handleManagerAction(action, managerId) {
+      const mgr = state.users.find((u) => u.id === managerId);
+      if (!mgr) return;
+
+      if (action === "qr") {
+        const url = getCompanyQrUrl(managerId);
+        document.getElementById("modalQrTitle").textContent = `QR Clientes - ${mgr.companyName || mgr.name}`;
+        document.getElementById("modalQrUrl").textContent = url;
+        const qrBox = document.getElementById("modalQrBox");
+        qrBox.innerHTML = "";
+        new QRCode(qrBox, { text: url, width: 180, height: 180 });
+        document.getElementById("btnModalCopyQr").onclick = () => {
+          navigator.clipboard?.writeText(url);
+          showToast("Enlace QR copiado.");
+        };
+        document.getElementById("qrModal").classList.remove("hidden");
+        return;
+      }
+
+      if (action === "toggle") {
+        const nextStatus = mgr.status === "suspendido" ? "activo" : "suspendido";
+        await updateDoc(doc(db, "usuarios", managerId), { status: nextStatus });
+        showToast(`Gerente ${nextStatus}.`);
+        return;
+      }
+
+      if (action === "borrar") {
+        await deleteDoc(doc(db, "usuarios", managerId));
+        showToast("Gerente eliminado.");
+        return;
+      }
+
+      if (action === "recargar" || action === "quitar") {
+        const raw = prompt(action === "recargar" ? "Monto a recargar (COP):" : "Monto a descontar (COP):");
+        const amount = Number(raw);
+        if (!amount || amount <= 0) return showToast("Monto inválido.", true);
+
+        await runTransaction(db, async (tx) => {
+          const ref = doc(db, "usuarios", managerId);
+          const snap = await tx.get(ref);
+          const curBal = Number(snap.data().balance || 0);
+          const nextBal = action === "recargar" ? curBal + amount : Math.max(0, curBal - amount);
+          tx.update(ref, { balance: nextBal });
+        });
+
+        await addDoc(collection(db, "movimientos"), {
+          type: action === "recargar" ? "recarga_admin" : "descuento_admin",
+          targetId: managerId,
+          targetName: mgr.companyName || mgr.name,
+          cashierId: state.currentUser.id,
+          cashierName: state.currentUser.name,
+          amount: action === "recargar" ? amount : -amount,
+          ref: "Ajuste Super Admin",
+          shiftStatus: "abierto",
+          createdAtMs: Date.now(),
+          createdAt: serverTimestamp()
+        });
+        showToast("Saldo actualizado.");
+      }
+    }
+
+    document.getElementById("btnCloseQrModal").addEventListener("click", () => {
+      document.getElementById("qrModal").classList.add("hidden");
+    });
+
+    document.getElementById("formCreateCashier").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (state.currentUser?.role !== "super_admin") return;
+
+      const name = document.getElementById("cshName").value.trim();
+      const email = document.getElementById("cshEmail").value.trim().toLowerCase();
+      const phone = document.getElementById("cshPhone").value.trim();
+      const pin = document.getElementById("cshPin").value.trim();
+
+      try {
+        await addDoc(collection(db, "usuarios"), {
+          name,
+          email,
+          phone,
+          pin,
+          role: "cajero",
+          status: "activo",
+          balance: 0,
+          createdAt: serverTimestamp()
+        });
+        e.target.reset();
+        showToast("Cajero registrado.");
+      } catch (err) {
+        showToast("Error al registrar cajero: " + err.message, true);
+      }
+    });
+
+    document.getElementById("formRecharge").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const targetId = document.getElementById("rechTargetId").value;
+      const amount = Number(document.getElementById("rechAmount").value);
+      const refCode = document.getElementById("rechRef").value.trim();
+      const target = state.users.find((u) => u.id === targetId);
+
+      if (!target || !amount || amount <= 0) return showToast("Selecciona destino y monto válido.", true);
+
+      try {
+        await runTransaction(db, async (tx) => {
+          const tRef = doc(db, "usuarios", targetId);
+          const snap = await tx.get(tRef);
+          const curBal = Number(snap.data().balance || 0);
+          tx.update(tRef, { balance: curBal + amount });
+        });
+
+        await addDoc(collection(db, "movimientos"), {
+          type: "recarga_turno",
+          targetId,
+          targetName: target.companyName || target.name,
+          targetRole: target.role,
+          cashierId: state.currentUser.id,
+          cashierName: state.currentUser.name,
+          amount,
+          ref: refCode,
+          shiftStatus: "abierto",
+          createdAtMs: Date.now(),
+          createdAt: serverTimestamp()
+        });
+
+        e.target.reset();
+        showToast(`Recarga de ${fmtCOP(amount)} aplicada a ${target.name}.`);
+      } catch (err) {
+        showToast("Error al recargar: " + err.message, true);
+      }
+    });
+
+    document.getElementById("btnNightCut").addEventListener("click", async () => {
+      const openMoves = state.movements.filter((m) => m.shiftStatus === "abierto");
+      if (openMoves.length === 0) return showToast("No hay movimientos abiertos para cerrar.", true);
+
+      const totalCollected = openMoves.reduce((acc, m) => acc + Number(m.amount || 0), 0);
+
+      try {
+        await addDoc(collection(db, "cortes_nocturnos"), {
+          closedById: state.currentUser.id,
+          closedByName: state.currentUser.name,
+          totalAmount: totalCollected,
+          movementsCount: openMoves.length,
+          createdAtMs: Date.now(),
+          createdAt: serverTimestamp()
+        });
+
+        for (const m of openMoves) {
+          await updateDoc(doc(db, "movimientos", m.id), { shiftStatus: "cerrado" });
+        }
+
+        showToast(`Corte nocturno realizado por ${fmtCOP(totalCollected)}.`);
+      } catch (err) {
+        showToast("Error en corte nocturno: " + err.message, true);
+      }
+    });
+
+    function renderCashiers() {
+      const role = state.currentUser?.role;
+      if (!role) return;
+
+      document.getElementById("createCashierCard").classList.toggle("hidden", role !== "super_admin");
+      document.getElementById("cashierRechargeCard").classList.toggle(
+        "hidden",
+        role !== "cajero" && role !== "super_ad
+          function renderCashiers() {
+      const role = state.currentUser?.role;
+      if (!role) return;
+
+      document.getElementById("createCashierCard").classList.toggle("hidden", role !== "super_admin");
+      document.getElementById("cashierRechargeCard").classList.toggle(
+        "hidden",
+        role !== "cajero" && role !== "super_admin"
+      );
+
+      const sel = document.getElementById("rechTargetId");
+      if (sel) {
+        const targets = state.users.filter(
+          (u) => (u.role === "gerente" || u.role === "domiciliario") && u.status !== "suspendido"
+        );
+        sel.innerHTML = targets.length
+          ? targets
+              .map(
+                (t) =>
+                  `<option value="${t.id}">[${t.role.toUpperCase()}] ${t.companyName \vert{}\vert{} t.name} (Saldo:${fmtCOP(t.balance)})</option>`
+              )
+              .join("")
+          : `<option value="">Sin cuentas disponibles</option>`;
+      }
+
+      const openMoves = state.movements.filter((m) => m.shiftStatus === "abierto");
+      const openSum = openMoves.reduce((acc, m) => acc + Number(m.amount || 0), 0);
+      document.getElementById("openShiftTotal").textContent = fmtCOP(openSum);
+
+      const listBox = document.getElementById("cashierMovementsList");
+      if (!listBox) return;
+
+      const visibleMoves =
+        role === "cajero"
+          ? state.movements.filter((m) => m.cashierId === state.currentUser.id)
+          : state.movements;
+
+      if (visibleMoves.length === 0) {
+        listBox.innerHTML = `<p class="text-sm text-slate-400">Sin movimientos registrados.</p>`;
+        return;
+      }
+
+      listBox.innerHTML = visibleMoves
+        .slice(0, 40)
+        .map(
+          (m) => `
+          <div class="bg-[#0b0f19] border border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <span class="font-bold text-white">${m.targetName}</span>
+              <span class="text-slate-400"> • Cajero: ${m.cashierName} • Ref: ${m.ref || "-"}</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="font-bold ${Number(m.amount) >= 0 ? "text-emerald-400" : "text-rose-400"}">${fmtCOP(m.amount)}</span>
+              <span class="px-2 py-0.5 rounded-full ${ m.shiftStatus === "abierto" ? "bg-amber-500/20 text-amber-300" : "bg-slate-700 text-slate-300" }">${m.shiftStatus}</span>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    function renderNightCuts() {
+      const box = document.getElementById("nightCutsList");
+      if (!box) return;
+      if (state.nightCuts.length === 0) {
+        box.innerHTML = `<p class="text-sm text-slate-400">No hay cortes nocturnos registrados.</p>`;
+        return;
+      }
+      box.innerHTML = state.nightCuts
+        .map((c) => {
+          const dt = c.createdAtMs ? new Date(c.createdAtMs).toLocaleString("es-CO") : "";
+          return `
+            <div class="bg-[#0b0f19] border border-slate-800 rounded-lg p-3 flex items-center justify-between text-xs">
+              <div>
+                <span class="font-bold text-white">Corte por ${c.closedByName}</span>
+                <span class="text-slate-400"> • ${c.movementsCount} movimientos • ${dt}</span>
+              </div>
+              <span class="font-bold text-emerald-400">${fmtCOP(c.totalAmount)}</span>
+            </div>`;
+        })
+        .join("");
+    }
+
+    function renderDrivers() {
+      const role = state.currentUser?.role;
+      if (!role) return;
+
+      const isManager = role === "gerente";
+      document.getElementById("managerCommissionCard").classList.toggle("hidden", !isManager);
+      document.getElementById("createDriverCard").classList.toggle("hidden", !isManager);
+
+      if (isManager) {
+        const mgr = state.currentUser;
+        document.getElementById("mgrCommissionInput").value = mgr.commissionPct ?? 10;
+        const qrUrl = getCompanyQrUrl(mgr.id);
+        document.getElementById("qrLinkPreview").textContent = qrUrl;
+
+        const qrBox = document.getElementById("managerQrBox");
+        qrBox.innerHTML = "";
+        new QRCode(qrBox, { text: qrUrl, width: 160, height: 160 });
+
+        document.getElementById("btnCopyQrLink").onclick = () => {
+          navigator.clipboard?.writeText(qrUrl);
+          showToast("Enlace QR copiado.");
+        };
+
+        document.getElementById("btnDownloadQr").onclick = () => {
+          const img = qrBox.querySelector("img");
+          const canvas = qrBox.querySelector("canvas");
+          const src = img ? img.src : canvas ? canvas.toDataURL("image/png") : null;
+          if (!src) return showToast("QR aún no generado.", true);
+          const a = document.createElement("a");
+          a.href = src;
+          a.download = `qr-${(mgr.companyName || "empresa").toLowerCase().replace(/\s+/g, "-")}.png`;
+          a.click();
+        };
+      }
+
+      const listBox = document.getElementById("driversList");
+      if (!listBox) return;
+
+      const drivers =
+        role === "gerente"
+          ? state.users.filter((u) => u.role === "domiciliario" && u.managerId === state.currentUser.id)
+          : state.users.filter((u) => u.role === "domiciliario");
+
+      if (drivers.length === 0) {
+        listBox.innerHTML = `<p class="text-sm text-slate-400">No hay domiciliarios registrados.</p>`;
+        return;
+      }
+
+      listBox.innerHTML = drivers
+        .map(
+          (d) => `
+          <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-white">${d.name}</p>
+              <p class="text-xs text-slate-400">Cel: ${d.phone} • Correo: ${d.email} • Empresa: ${d.companyName || "-"}</p>
+            </div>
+            <div class="text-right">
+              <p class="text-sm font-bold text-emerald-400">Saldo: ${fmtCOP(d.balance)}</p>
+              <p class="text-xs text-sky-400">Comisión gerente: ${d.commissionPct ?? 0}%</p>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    document.getElementById("btnSaveCommission").addEventListener("click", async () => {
+      if (state.currentUser?.role !== "gerente") return;
+      const pct = Number(document.getElementById("mgrCommissionInput").value);
+      if (isNaN(pct) || pct < 0 || pct > 100) {
+        return showToast("Ingresa un porcentaje entre 0 y 100.", true);
+      }
+
+      await updateDoc(doc(db, "usuarios", state.currentUser.id), { commissionPct: pct });
+
+      const myDrivers = state.users.filter(
+        (u) => u.role === "domiciliario" && u.managerId === state.currentUser.id
+      );
+      for (const d of myDrivers) {
+        await updateDoc(doc(db, "usuarios", d.id), { commissionPct: pct });
+      }
+      showToast(`Comisión actualizada al ${pct}%.`);
+    });
+
+    document.getElementById("formCreateDriver").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (state.currentUser?.role !== "gerente") return;
+
+      const mgr = state.currentUser;
+      const name = document.getElementById("drvName").value.trim();
+      const email = document.getElementById("drvEmail").value.trim().toLowerCase();
+      const phone = document.getElementById("drvPhone").value.trim();
+      const pin = document.getElementById("drvPin").value.trim();
+
+      try {
+        await addDoc(collection(db, "usuarios"), {
+          name,
+          email,
+          phone,
+          pin,
+          role: "domiciliario",
+          status: "activo",
+          managerId: mgr.id,
+          companyName: mgr.companyName || mgr.name,
+          commissionPct: Number(mgr.commissionPct || 0),
+          balance: 0,
+          createdAt: serverTimestamp()
+        });
+        e.target.reset();
+        showToast("Domiciliario registrado.");
+      } catch (err) {
+        showToast("Error al registrar domiciliario: " + err.message, true);
+      }
+    });
+
+    function renderOrders() {
+      const box = document.getElementById("ordersList");
+      if (!box || !state.currentUser) return;
+
+      const u = state.currentUser;
+      let list = [...state.orders];
+
+      if (u.role === "gerente") {
+        list = list.filter((o) => o.managerId === u.id);
+      } else if (u.role === "domiciliario") {
+        list = list.filter((o) => o.managerId === u.managerId && (o.status === "pendiente" || o.driverId === u.id));
+      }
+
+      if (list.length === 0) {
+        box.innerHTML = `<p class="text-sm text-slate-400">No hay pedidos en cola.</p>`;
+        return;
+      }
+
+      const myDrivers = state.users.filter(
+        (d) => d.role === "domiciliario" && d.status !== "suspendido" && (u.role === "super_admin" || d.managerId === u.id)
+      );
+
+      box.innerHTML = list
+        .map((o, idx) => {
+          const driverOptions = myDrivers
+            .map((d) => `<option value="${d.id}">${d.name} (${fmtCOP(d.balance)})</option>`)
+            .join("");
+
+          let actionsHtml = "";
+          if ((u.role === "gerente" || u.role === "super_admin") && o.status === "pendiente") {
+            actionsHtml += `
+              <div class="flex items-center gap-2">
+                <select id="assignSel_${o.id}" class="input-dark !py-1.5 text-xs !w-44">
+                  <option value="">Asignar domiciliario...</option>
+                  ${driverOptions}
+                </select>
+                <button data-ord-action="assign" data-id="${o.id}" class="btn bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">
+                  Asignar
+                </button>
+              </div>`;
+          }
+
+          if (u.role === "domiciliario") {
+            if (o.status === "pendiente") {
+              actionsHtml += `
+                <button data-ord-action="tomar" data-id="${o.id}" class="btn bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs">
+                  Tomar Pedido
+                </button>`;
+            }
+            if ((o.status === "asignado" || o.status === "pendiente") && (!o.driverId || o.driverId === u.id)) {
+              actionsHtml += `
+                <button data-ord-action="recogido" data-id="${o.id}" class="btn bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
+                  MARCAR RECOGIDO
+                </button>`;
+            }
+            if (o.status === "recogido" && o.driverId === u.id) {
+              actionsHtml += `
+                <button data-ord-action="entregado" data-id="${o.id}" class="btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">
+                  MARCAR ENTREGADO
+                </button>`;
+            }
+          }
+
+          const badgeColor =
+            o.status === "entregado"
+              ? "bg-emerald-500/20 text-emerald-300"
+              : o.status === "recogido"
+              ? "bg-amber-500/20 text-amber-300"
+              : o.status === "asignado"
+              ? "bg-sky-500/20 text-sky-300"
+              : "bg-slate-700 text-slate-200";
+
+          return `
+            <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-mono text-slate-400">#${idx + 1}</span>
+                  <span class="font-bold text-white text-sm">${o.clientName || "Cliente"}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full uppercase font-bold ${badgeColor}">${o.status}</span>
+                  <span class="text-sm font-bold text-emerald-400">${fmtCOP(o.amount)}</span>${o.distanceKm ? `<span class="text-xs text-sky-400">(${o.distanceKm} km)</span>` : ""}
+                </div>
+                <p class="text-xs text-slate-300">Recogida: <b>${o.pickup}</b> → Entrega: <b>${o.dropoff}</b></p>
+                <p class="text-xs text-slate-400">
+                  Empresa: ${o.companyName
+                    <p class="text-xs text-slate-300">Recogida: <b>${o.pickup}</b> → Entrega: <b>${o.dropoff}</b></p>
+                <p class="text-xs text-slate-400">
+                  Empresa: ${o.companyName || "-"} • Domiciliario: <b>${o.driverName || "Sin asignar"}</b>
+                  ${o.notes ? ` • Nota: ${o.notes}` : ""}
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">${actionsHtml}</div>
+            </div>`;
+        })
+        .join("");
+
+      box.querySelectorAll("button[data-ord-action]").forEach((btn) => {
+        btn.addEventListener("click", () => handleOrderAction(btn.dataset.ordAction, btn.dataset.id));
+      });
+    }
+
+    async function handleOrderAction(action, orderId) {
+      unlockAudio();
+      const order = state.orders.find((o) => o.id === orderId);
+      if (!order) return;
+      const u = state.currentUser;
+
+      if (action === "assign") {
+        const sel = document.getElementById(`assignSel_${orderId}`);
+        const driverId = sel?.value;
+        const drv = state.users.find((d) => d.id === driverId);
+        if (!drv) return showToast("Selecciona un domiciliario.", true);
+
+        await updateDoc(doc(db, "pedidos", orderId), {
+          status: "asignado",
+          driverId: drv.id,
+          driverName: drv.name
+        });
+        showToast(`Pedido asignado a ${drv.name}.`);
+        return;
+      }
+
+      if (action === "tomar") {
+        await updateDoc(doc(db, "pedidos", orderId), {
+          status: "asignado",
+          driverId: u.id,
+          driverName: u.name
+        });
+        showToast("Tomaste el pedido.");
+        return;
+      }
+
+      if (action === "recogido") {
+        await updateDoc(doc(db, "pedidos", orderId), {
+          status: "recogido",
+          driverId: u.id,
+          driverName: u.name,
+          pickedUpAtMs: Date.now()
+        });
+        showToast("Pedido marcado como RECOGIDO.");
+        return;
+      }
+
+      if (action === "entregado") {
+        try {
+          await runTransaction(db, async (tx) => {
+            const ordRef = doc(db, "pedidos", orderId);
+            const ordSnap = await tx.get(ordRef);
+            const ordData = ordSnap.data();
+            if (ordData.status === "entregado") return;
+
+            const amount = Number(ordData.amount || 0);
+            const pct = Number(ordData.commissionPct ?? u.commissionPct ?? 0);
+            const commissionAmount = Math.round((amount * pct) / 100);
+            const driverNet = Math.max(0, amount - commissionAmount);
+
+            const drvRef = doc(db, "usuarios", u.id);
+            const drvSnap = await tx.get(drvRef);
+            const drvBal = Number(drvSnap.data().balance || 0);
+            tx.update(drvRef, { balance: drvBal + driverNet });
+
+            if (ordData.managerId) {
+              const mgrRef = doc(db, "usuarios", ordData.managerId);
+              const mgrSnap = await tx.get(mgrRef);
+              if (mgrSnap.exists()) {
+                const mgrBal = Number(mgrSnap.data().balance || 0);
+                tx.update(mgrRef, { balance: mgrBal + commissionAmount });
+              }
+            }
+
+            tx.update(ordRef, {
+              status: "entregado",
+              driverId: u.id,
+              driverName: u.name,
+              commissionPct: pct,
+              commissionAmount,
+              driverNet,
+              deliveredAtMs: Date.now()
+            });
+          });
+          showToast("Pedido marcado como ENTREGADO.");
+        } catch (err) {
+          showToast("Error al entregar pedido: " + err.message, true);
+        }
+      }
+    }
+
+    function renderSheet() {
+      const tbody = document.getElementById("sheetTableBody");
+      const filterSel = document.getElementById("sheetFilterUser");
+      if (!tbody || !state.currentUser) return;
+
+      const u = state.currentUser;
+      let rows = state.orders.filter(
+        (o) => o.status === "entregado" || o.status === "recogido" || o.status === "asignado"
+      );
+
+      if (u.role === "gerente") {
+        rows = rows.filter((o) => o.managerId === u.id);
+      } else if (u.role === "domiciliario") {
+        rows = rows.filter((o) => o.driverId === u.id);
+      }
+
+      if (filterSel) {
+        const prev = filterSel.value;
+        const usersPool =
+          u.role === "gerente"
+            ? state.users.filter((x) => x.role === "domiciliario" && x.managerId === u.id)
+            : state.users.filter((x) => x.role === "domiciliario" || x.role === "gerente");
+
+        filterSel.innerHTML =
+          `<option value="">Todos los del turno</option>` +
+          usersPool.map((p) => `<option value="${p.id}">${p.name} (${p.role})</option>`).join("");
+        if (prev) filterSel.value = prev;
+
+        if (filterSel.value) {
+          rows = rows.filter((o) => o.driverId === filterSel.value || o.managerId === filterSel.value);
+        }
+      }
+
+      window.__currentSheetRows = rows;
+
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-4 px-3 text-slate-400 text-center">Sin registros en la hoja de turno.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows
+        .map((r) => {
+          const dt = r.deliveredAtMs
+            ? new Date(r.deliveredAtMs).toLocaleString("es-CO")
+            : r.createdAtMs
+            ? new Date(r.createdAtMs).toLocaleString("es-CO")
+            : "-";
+          return `
+            <tr>
+              <td class="py-2.5 px-3 text-xs text-slate-300">${dt}</td>
+              <td class="py-2.5 px-3 text-xs">${r.companyName || "-"}</td>
+              <td class="py-2.5 px-3 text-xs">${r.driverName || "-"}</td>
+              <td class="py-2.5 px-3 text-xs">${r.pickup} → ${r.dropoff}</td>
+              <td class="py-2.5 px-3 text-xs text-right font-semibold">${fmtCOP(r.amount)}</td>
+              <td class="py-2.5 px-3 text-xs text-right text-sky-400">${fmtCOP(r.commissionAmount || 0)}</td>
+              <td class="py-2.5 px-3 text-xs text-right text-emerald-400 font-bold">${fmtCOP(r.driverNet || 0)}</td>
+              <td class="py-2.5 px-3 text-xs uppercase">${r.status}</td>
+            </tr>`;
+        })
+        .join("");
+    }
+
+    document.getElementById("sheetFilterUser")?.addEventListener("change", renderSheet);
+
+    document.getElementById("btnExportCsv")?.addEventListener("click", () => {
+      const rows = window.__currentSheetRows || [];
+      if (rows.length === 0) return showToast("No hay datos para exportar.", true);
+
+      const headers = ["Fecha", "Empresa", "Domiciliario", "Recogida", "Entrega", "Valor", "Comision", "Neto Domiciliario", "Estado"];
+      const csvLines = [
+        headers.join(";"),
+        ...rows.map((r) =>
+          [
+            new Date(r.deliveredAtMs || r.createdAtMs || Date.now()).toLocaleString("es-CO"),
+            r.companyName || "",
+            r.driverName || "",
+            r.pickup || "",
+            r.dropoff || "",
+            r.amount || 0,
+            r.commissionAmount || 0,
+            r.driverNet || 0,
+            r.status || ""
+          ]
+            .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+            .join(";")
+        )
+      ];
+
+      const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `hoja-turno-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("Hoja de cálculo exportada.");
+    });
+
+    function renderClientQRView() {
+      document.getElementById("viewBootstrap").classList.add("hidden");
+      document.getElementById("viewLogin").classList.add("hidden");
+      document.getElementById("viewDashboard").classList.add("hidden");
+      document.getElementById("headerSession").classList.add("hidden");
+      document.getElementById("viewClientQR").classList.remove("hidden");
+
+      const mgr = state.users.find((u) => u.id === state.qrCompanyId && u.role === "gerente");
+      if (!mgr) {
+        document.getElementById("qrCompanyTitle").textContent = "Empresa no encontrada";
+        document.getElementById("qrCompanyMeta").textContent = "El código QR no corresponde a una empresa activa.";
+        return;
+      }
+
+      if (mgr.status === "suspendido") {
+        document.getElementById("qrCompanyTitle").textContent = mgr.companyName || mgr.name;
+        document.getElementById("qrCompanyMeta").textContent = "Esta empresa se encuentra temporalmente suspendida.";
+        return;
+      }
+
+      document.getElementById("qrCompanyTitle").textContent = mgr.companyName || mgr.name;
+      document.getElementById("qrCompanyMeta").textContent = `Atendido por ${mgr.name} • Domicilios en Villavicencio`;
+
+      if (state.clientSession && state.clientSession.managerId === mgr.id) {
+        document.getElementById("clientAuthCard").classList.add("hidden");
+        document.getElementById("clientOrderPanel").classList.remove("hidden");
+        document.getElementById("btnClientSwitch").classList.remove("hidden");
+        document.getElementById("cliActiveLabel").textContent = `${state.clientSession.name} (${state.clientSession.phone})`;
+        ensureVillavicencioMap();
+        renderClientOrders();
+      } else {
+        document.getElementById("clientAuthCard").classList.remove("hidden");
+        document.getElementById("clientOrderPanel").classList.add("hidden");
+        document.getElementById("btnClientSwitch").classList.add("hidden");
+      }
+    }
+
+    document.getElementById("btnClientSwitch").addEventListener("click", () => {
+      state.clientSession = null;
+      clearMapPoints();
+      renderClientQRView();
+    });
+
+    document.getElementById("formClientQR").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const mgr = state.users.find((u) => u.id === state.qrCompanyId && u.role === "gerente");
+      if (!mgr || mgr.status === "suspendido") return showToast("Empresa no disponible.", true);
+
+      const name = document.getElementById("cliName").value.trim();
+      const phone = document.getElementById("cliPhone").value.trim();
+      const email = document.getElementById("cliEmail").value.trim().toLowerCase();
+      const pin = document.getElementById("cliPin").value.trim();
+
+      const existing = state.users.find(
+        (u) => u.role === "cliente_qr" && u.managerId === mgr.id && u.phone === phone
+      );
+
+      if (existing) {
+        if (existing.pin !== pin) {
+          return showToast("Clave de 4 dígitos incorrecta para este número.", true);
+        }
+        state.clientSession = existing;
+        showToast(`Hola de nuevo, ${existing.name}.`);
+        renderClientQRView();
+        return;
+      }
+
+      try {
+        const ref = await addDoc(collection(db, "usuarios"), {
+          name,
+          phone,
+          email,
+          pin,
+          role: "cliente_qr",
+          managerId: mgr.id,
+          companyName: mgr.companyName || mgr.name,
+          status: "activo",
+          createdAt: serverTimestamp()
+        });
+        state.clientSession = {
+          id: ref.id,
+          name,
+          phone,
+          email,
+          pin,
+          role: "cliente_qr",
+          managerId: mgr.id,
+          companyName: mgr.companyName || mgr.name
+        };
+        showToast("Vinculado a la empresa.");
+        renderClientQRView();
+      } catch (err) {
+        showToast("Error al vincular cliente: " + err.message, true);
+      }
+    });
+
+    document.getElementById("formNewOrder").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const mgr = state.users.find((u) => u.id === state.qrCompanyId && u.role === "gerente");
+      if (!mgr || !state.clientSession) return;
+
+      const pickup = document.getElementById("ordPickup").value.trim();
+      const dropoff = document.getElementById("ordDropoff").value.trim();
+      const amount = Number(document.getElementById("ordAmount").value);
+      const notes = document.getElementById("ordNotes").value.trim();
+
+      try {
+        await addDoc(collection(db, "pedidos"), {
+          managerId: mgr.id,
+          companyName: mgr.companyName || mgr.name,
+          commissionPct: Number(mgr.commissionPct || 0),
+          clientId: state.clientSession.id,
+          clientName: state.clientSession.name,
+          clientPhone: state.clientSession.phone,
+          pickup,
+          dropoff,
+          pickupCoords: mapState.pickupCoords || null,
+          dropoffCoords: mapState.dropoffCoords || null,
+          distanceKm: mapState.distanceKm || null,
+          amount,
+          notes,
+          status: "pendiente",
+          createdAtMs: Date.now(),
+          createdAt: serverTimestamp()
+        });
+        e.target.reset();
+        clearMapPoints();
+        showToast("Pedido enviado en orden a la cola.");
+      } catch (err) {
+        showToast("Error al crear pedido: " + err.message, true);
+      }
+    });
+
+    function renderClientOrders() {
+      const box = document.getElementById("clientOrdersList");
+      if (!box || !state.clientSession) return;
+
+      const mine = state.orders.filter
+          function renderClientOrders() {
+      const box = document.getElementById("clientOrdersList");
+      if (!box || !state.clientSession) return;
+
+      const mine = state.orders.filter(
+        (o) => o.clientId === state.clientSession.id && o.managerId === state.qrCompanyId
+      );
+      if (mine.length === 0) {
+        box.innerHTML = `<p class="text-xs text-slate-400">Aún no has solicitado domicilios aquí.</p>`;
+        return;
+      }
+
+      box.innerHTML = mine
+        .map(
+          (o) => `
+          <div class="bg-[#0b0f19] border border-slate-800 rounded-lg p-3 flex items-center justify-between text-xs">
+            <div>
+              <p class="font-bold text-white">${o.pickup} → ${o.dropoff}</p>
+              <p class="text-slate-400">
+                ${fmtCOP(o.amount)} ${o.distanceKm ? `• ${o.distanceKm} km` : ""} • Domiciliario: ${o.driverName || "Esperando asignación"}
+              </p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full uppercase font-bold bg-sky-500/20 text-sky-300">${o.status}</span>
+          </div>`
+        )
+        .join("");
+    }
+
+    initAuthAndListeners();
+  </script>
+</body>
+</html>
+  
+    
